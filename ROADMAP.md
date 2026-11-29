@@ -4,10 +4,10 @@ The full plan, with all milestones and the reasoning, is in the "Governed agent 
 
 | Milestone | This repo's part | Starts when |
 |---|---|---|
-| **M0. Foundation** (done: v1.0.0, 2026-11-15) | The `ledger` CLI (init, append, verify, show, seal, spend, session add, charter, import-tsv, scan), the repo sink and sink interface, redaction and the session archive, actor identity, the `ledger-verify` Action | You approve the [M0 charter](.audit/runs/2026-10-18-m0-foundation/charter.md) |
+| **M0. Foundation** (done: v1.0.0, 2026-11-15; gate passed 2026-11-28) | The `ledger` CLI (init, append, verify, show, seal, spend, session add, charter, import-tsv, scan), the repo sink and sink interface, redaction and the session archive, actor identity, the `ledger-verify` Action | You approve the [M0 charter](.audit/runs/2026-10-18-m0-foundation/charter.md) |
 | **Receipts** (v1.1.0, 2026-11-16) | The receipt convention for `verification` entries and `ledger receipts`, from the run `2026-11-17-criterion-receipts` | Done |
 | **import-tsv** (v1.2.0, 2026-11-21) | `ledger import-tsv`, the one M0 command that shipped as a stub: an old `decisions.tsv` trail becomes a run of imported entries (S3 "Migration") | Done |
-| M1. Quality and security | Charter fields for the spec ladder and security lens; review entries | M0's gate passes |
+| M1. Quality and security | Charter fields for the spec ladder and security lens; review entries | M0's gate passes (met 2026-11-28) |
 | M2. Enforcement | `ledger charter render --audio/--video`; spend calibration from recorded runs | M1's gate passes |
 | M3. Harness lab | A second package, `harness-lab`: test agent-setup changes on a project's own tasks (spec S6 in the plan doc). Score human cost (interventions, review time) as well as pass rate, so it doesn't optimize for autonomy alone ([notes](docs/notes/steering-beyond-automation.md)). Its first slice is M3 unit 1, below | One app has a verification skill: met 2026-11-18 by `verify-ledger` (pull request 23). Unit 1 opens before M1 and M2 (H8, answered 2026-11-21) |
 | **Flags** | A convention for agent-raised flags: a `lesson` entry an agent appends mid-task when a skill or reference was wrong, kept in one rolling run per machine and week (S3 "Flag entries"), from [pull request 45](https://github.com/lyddonb/agent-ledger/pull/45) | Done |
@@ -16,6 +16,14 @@ The full plan, with all milestones and the reasoning, is in the "Governed agent 
 ## M0 units
 
 See the charter's Plan section. In short: (1) entry model, hashing and verify; (2) init, append, show and the repo sink; (3) redaction and sessions; (4) seal and `verify --base`; (5) charter commands; (6) the Action. Units 7 and 8 land in agentfiles and agent-kit; unit 9 is the gate run.
+
+### M0 unit 9. The gate run
+**Status:** Done, 2026-11-28, in the private project H5 picked. Beau approved its tier 2 charter before work
+started. Both unit pull requests merged, and the run branch merged last with a merge commit. On that project's
+main, `ledger verify` passes for the run (34 entries, sealed) and its `ledger-verify` check passed on the merge
+commit. Three sessions are archived redacted, and `ledger scan` finds no secrets under `.audit`
+([record](.changes/2026-11-29-m0-gate-passed.json)). This is the first run to archive a session: the run
+`2026-11-17-criterion-receipts` sealed without one.
 
 ## M3 units
 

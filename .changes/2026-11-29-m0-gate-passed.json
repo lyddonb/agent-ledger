@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "goal": "Record that M0's gate passed, so M1 (quality and security), which starts when it does, can be picked on its own trigger.",
+  "changed": [
+    "ROADMAP.md marks M0's gate passed on 2026-11-28 and M1's trigger met, and adds M0 unit 9, the gate run, as done: a tier 2 run in the private project H5 picked."
+  ],
+  "claims": [
+    {
+      "claim": "The gate run's ledger chain passes `ledger verify` on the project's main, and its `ledger-verify` CI check passed on the merge commit that brought it in.",
+      "verdict": "VERIFIED",
+      "check": "ledger verify on the run folder and ledger verify on the whole repo, in a checkout of that project's main, which contains the run branch's merge commit; the check runs on that merge commit",
+      "commit": "443d7c5",
+      "record": ".changes/2026-11-29-m0-gate-passed/project-main-verify.txt",
+      "remaining": "The project is private, so a reader of this repo can't rerun the check."
+    },
+    {
+      "claim": "The run archived its sessions redacted, the part the run 2026-11-17-criterion-receipts sealed without.",
+      "verdict": "VERIFIED",
+      "check": "three sessions under the run's sessions/ folder; ledger scan finds no secrets in the 56 files under that project's .audit",
+      "commit": "443d7c5",
+      "record": ".changes/2026-11-29-m0-gate-passed/project-main-verify.txt",
+      "remaining": "ledger scan matches the redaction patterns only; it can't prove a secret of an unknown format is absent."
+    }
+  ],
+  "next": [
+    {
+      "item": "M1. Quality and security: charter fields for the spec ladder and security lens, and review entries",
+      "source": "ROADMAP.md, M1 (starts when M0's gate passes)",
+      "why_now": "Its trigger is met as of this change.",
+      "impact": "Charters can require a spec level and a security lens, and reviews become ledger entries a check can count, instead of prose in PR bodies."
+    }
+  ],
+  "release": {
+    "none": "A roadmap status change; no package code changes."
+  }
+}
