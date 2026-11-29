@@ -1,0 +1,14 @@
+Run in a checkout of the gate-run project's main, which contains the run branch's merge commit.
+The project is private: its name and the run folder's name are replaced with <run>.
+
+$ ledger verify .audit/runs/<run>
+ok <run>: 34 entries, head seq 34 40f2191891982e87960f9a621691d60fa8ce59d3d600b180a2f127a942758810
+note: chain-only check. It can't detect entries cut from the end or a rewritten suffix with recomputed hashes; seals and `verify --base` close that (M0 unit 4).
+$ ledger verify  # every run, the index and seals
+exit 0
+$ ls .audit/runs/<run>/sessions | wc -l
+3
+$ ledger scan
+ok: no secrets in 56 files under .audit
+$ check runs on the merge commit
+ledger-verify success
