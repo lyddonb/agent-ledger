@@ -1,0 +1,15 @@
+$ git show origin/main:.github/workflows/test.yml | audit-ci (before), watched workflow test
+.github/workflows/test.yml (test)
+  triggers: pull_request, push; pull requests: yes
+  concurrency: none
+  job test: timeout none; concurrency none; matrix python 3, include 0, exclude 0, combinations 3, full on pull requests yes; caching none; steps 6
+summary: workflows 1, unreadable 0, jobs 1, jobs without timeout 1, pull request workflows without cancel 1, jobs with matrix 1, jobs with caching 0, path filters 0
+
+$ quality.py audit-ci . (after, commit c467191)
+  job ledger-verify: timeout 30; concurrency none; matrix none; caching none; steps 3
+  job ledger-verify-self: timeout 30; concurrency none; matrix none; caching none; steps 2
+.github/workflows/test.yml (test)
+  triggers: pull_request, push; pull requests: yes
+  concurrency: cancel-in-progress pull_requests_only (${{ github.event_name == 'pull_request' }})
+  job test: timeout none; concurrency none; matrix python 3, include 0, exclude 0, combinations 3, full on pull requests yes; caching none; steps 6
+summary: workflows 3, unreadable 0, jobs 4, jobs without timeout 1, pull request workflows without cancel 2, jobs with matrix 1, jobs with caching 0, path filters 0
