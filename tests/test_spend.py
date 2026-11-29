@@ -81,6 +81,66 @@ class SpendCliTest(unittest.TestCase):
         self.assertIn("front matter", err)
 
 
+class AppendSpendReportTest(unittest.TestCase):
+    """A run's close once recorded the whole run's spend as its last entry. Entries add up, so the
+    sum overstated the run and passed the budget, and the writer saw only "appended seq N"."""
+
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.root)
+        self.sink = repo_sink(self.root)
+        init_run(self.sink, RUN, actor=HumanActor("lyddonb", "lyddonb@github"), why="test")
+        (self.sink.run_dir(RUN) / "charter.md").write_text(CHARTER)
+
+    def append_spend(self, **data):
+        return run_cli("append", "--root", self.root, "--run", RUN, "--actor", json.dumps(AGENT.to_wire()),
+                       "--type", "spend", "--summary", "unit spend", "--why", "w", "--data", json.dumps(data))
+
+    def test_a_running_total_shows_the_overstated_sum_against_the_budget_when_written(self):
+        self.append_spend(usd_micros=3_000_000, tokens=100, estimate=True)
+        self.append_spend(usd_micros=4_000_000, tokens=100, estimate=True,
+                          run_total_usd_micros=7_000_000, run_total_tokens=200)
+        code, out, err = self.append_spend(
+            usd_micros=9_000_000, tokens=250, estimate=True,
+            by_phase={"one": {"usd_micros": 3_000_000}, "two": {"usd_micros": 4_000_000},
+                      "close": {"usd_micros": 2_000_000}})
+        self.assertEqual(code, 0, "the entry is valid and written; the report informs, it doesn't refuse: " + err)
+        self.assertIn("appended", out)
+        self.assertIn("usd    $16.00 used of $10.00: $6.00 over", out,
+                      "the writer sees the sum `ledger spend` will report, not the figure they typed")
+        self.assertIn("LIMIT REACHED: usd", out)
+        self.assertIn("seq 4 adds $9.00 to the $7.00 in 2 earlier spend entries", out,
+                      "it says what is already recorded, so a total that repeats it shows")
+
+    def test_an_increment_under_budget_reports_what_is_left(self):
+        self.append_spend(usd_micros=1_000_000, tokens=10)
+        code, out, err = self.append_spend(usd_micros=5_000_000, tokens=20)
+        self.assertEqual(code, 0, err)
+        self.assertIn("seq 3 adds $5.00 to the $1.00 in 1 earlier spend entry", out)
+        self.assertIn("usd    $6.00 used of $10.00, $4.00 left", out)
+        self.assertNotIn("LIMIT REACHED", out)
+
+    def test_the_first_spend_entry_has_no_earlier_one_to_name(self):
+        code, out, err = self.append_spend(usd_micros=1_000_000)
+        self.assertEqual(code, 0, err)
+        self.assertIn("usd    $1.00 used of $10.00, $9.00 left", out)
+        self.assertNotIn("earlier spend", out)
+
+    def test_an_unreadable_charter_still_writes_the_entry_and_says_why_no_check(self):
+        (self.sink.run_dir(RUN) / "charter.md").write_text("no front matter\n")
+        code, out, err = self.append_spend(usd_micros=1_000_000)
+        self.assertEqual(code, 0, err)
+        self.assertIn("appended", out)
+        self.assertIn("front matter", err)
+        self.assertEqual(len([e for e in self.sink.read(RUN).entries if e.type is EntryType.SPEND]), 1)
+
+    def test_other_entry_types_print_only_the_appended_line(self):
+        code, out, _ = run_cli("append", "--root", self.root, "--run", RUN, "--actor",
+                               json.dumps(AGENT.to_wire()), "--type", "lesson", "--summary", "s", "--why", "w")
+        self.assertEqual(code, 0)
+        self.assertEqual(out.count("\n"), 1, out)
+
+
 class SpendModelTest(unittest.TestCase):
     def setUp(self):
         self.root = Path(tempfile.mkdtemp())
