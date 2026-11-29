@@ -11,13 +11,13 @@ import json
 import sys
 from datetime import date
 from pathlib import Path
-from typing import Callable, Mapping
+from typing import Callable, Mapping, Sequence
 
 from . import __version__
 from ._canon import CanonError, parse_value
 from .charter import (CHARTER_FILE, CharterError, approval_status, approve_charter, check_charter,
                       new_charter, read_charter)
-from .entry import Actor, EntryError, EntryType, HumanActor, _actor_from_wire
+from .entry import Actor, Entry, EntryError, EntryType, HumanActor, _actor_from_wire
 from .import_tsv import DEFAULT_SLUG, DEFAULT_WHY, import_tsv, source_path
 from .redact import PolicyError, Redactor, base_policy_patterns, policy_patterns
 from .receipt import latest_receipts, render_table
@@ -28,7 +28,7 @@ from .repo_verify import verify_repo
 from .scan import scan_repo
 from .session import add_session
 from .spend import limits, total_spend, unrecorded_spend, usd
-from .sink import ChainBroken, IndexBrokenError, LedgerError
+from .sink import ChainBroken, IndexBrokenError, LedgerError, RepoSink
 from .verify import Broken, Verified, verify_run
 
 EXIT_OK = 0
@@ -239,8 +239,24 @@ def _append(ns: argparse.Namespace) -> int:
                        data={**(ns.data or {}), **({"self_typed": True} if ns.typed_by_me else {})},
                        redactor=_redactor(ns))
         print(f"appended {entry.run_id} seq {entry.seq} {entry.hash}")
+        if entry.type is EntryType.SPEND:
+            _report_appended_spend(_sink(ns), entry)
         return EXIT_OK
     return _guard("append", ns, body)
+
+
+def _report_appended_spend(sink: RepoSink, entry: Entry) -> None:
+    """S3 "Spend entries add up": show the writer the sum `ledger spend` will report, so a running
+    total recorded as an entry shows up as an overstated sum when it is written."""
+    entries = sink.read(entry.run_id).entries
+    before = total_spend([e for e in entries if e.seq < entry.seq])
+    if before.entries:
+        print(f"spend entries add up: seq {entry.seq} adds {usd(entry.data['usd_micros'])} to the "
+              f"{usd(before.usd_micros)} in {before.entries} earlier spend entr{'y' if before.entries == 1 else 'ies'}")
+    try:
+        _print_spend(sink, entry.run_id, entries)
+    except CharterError as e:
+        print(f"ledger append: wrote the entry, but can't check it against the budget: {e}", file=sys.stderr)
 
 
 # Characters that print as nothing, or that change how neighbors print: format and combining
@@ -375,35 +391,41 @@ def _add_spend_args(p: argparse.ArgumentParser) -> None:
     _add_root_arg(p)
 
 
+def _print_spend(sink: RepoSink, run_id: str, entries: Sequence[Entry]) -> list[str]:
+    """Print the run's summed spend against the charter budget, as `ledger spend` reports it, and
+    return the names of the limits reached. Raises CharterError when the charter can't be read."""
+    total = total_spend(entries)
+    path = sink.run_dir(run_id) / CHARTER_FILE
+    budget = read_charter(path).fields.get("budget") if path.is_file() else None
+    est = f", {total.estimated} estimated" if total.estimated else ""
+    print(f"{run_id}: {total.entries} spend entr{'y' if total.entries == 1 else 'ies'}{est}")
+    reached = []
+    for lim in limits(total, budget):
+        show = usd if lim.name == "usd" else (lambda n: f"{n:,}")
+        if lim.limit is None:
+            print(f"  {lim.name:<6} {show(lim.used)} used; no limit in the charter")
+        elif lim.reached:
+            reached.append(lim.name)
+            print(f"  {lim.name:<6} {show(lim.used)} used of {show(lim.limit)}: "
+                  f"{show(lim.used - lim.limit)} over")
+        else:
+            print(f"  {lim.name:<6} {show(lim.used)} used of {show(lim.limit)}, "
+                  f"{show(lim.limit - lim.used)} left")
+    if total.skipped:
+        print(f"note: not counted, no valid data.usd_micros: seq {', '.join(map(str, total.skipped))}")
+    if budget is None:
+        print("note: no charter budget, so nothing to check against" if path.is_file()
+              else f"note: no {CHARTER_FILE}, so nothing to check against")
+    if reached:
+        print(f"LIMIT REACHED: {' and '.join(reached)}. This is the spend gate: stop and ask the human")
+    return reached
+
+
 def _spend(ns: argparse.Namespace) -> int:
     def body() -> int:
         sink = _sink(ns)
-        total = total_spend(sink.read(ns.run_id).entries)
-        path = sink.run_dir(ns.run_id) / CHARTER_FILE
-        budget = read_charter(path).fields.get("budget") if path.is_file() else None
-        est = f", {total.estimated} estimated" if total.estimated else ""
-        print(f"{ns.run_id}: {total.entries} spend entr{'y' if total.entries == 1 else 'ies'}{est}")
-        reached = []
-        for lim in limits(total, budget):
-            show = usd if lim.name == "usd" else (lambda n: f"{n:,}")
-            if lim.limit is None:
-                print(f"  {lim.name:<6} {show(lim.used)} used; no limit in the charter")
-            elif lim.reached:
-                reached.append(lim.name)
-                print(f"  {lim.name:<6} {show(lim.used)} used of {show(lim.limit)}: "
-                      f"{show(lim.used - lim.limit)} over")
-            else:
-                print(f"  {lim.name:<6} {show(lim.used)} used of {show(lim.limit)}, "
-                      f"{show(lim.limit - lim.used)} left")
-        if total.skipped:
-            print(f"note: not counted, no valid data.usd_micros: seq {', '.join(map(str, total.skipped))}")
-        if budget is None:
-            print("note: no charter budget, so nothing to check against" if path.is_file()
-                  else f"note: no {CHARTER_FILE}, so nothing to check against")
-        if reached:
-            print(f"LIMIT REACHED: {' and '.join(reached)}. This is the spend gate: stop and ask the human")
-            return EXIT_FAILED
-        return EXIT_OK
+        reached = _print_spend(sink, ns.run_id, sink.read(ns.run_id).entries)
+        return EXIT_FAILED if reached else EXIT_OK
 
     try:
         return _guard("spend", ns, body)

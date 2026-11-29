@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "goal": "A sealed run's `ledger spend` total should say what the run cost. A run that records a running total as a spend entry overstates it, and the writer should see that when they write the entry.",
+  "changed": [
+    "`ledger append` of a spend entry prints the run's summed spend against the charter budget, as `ledger spend` does, including LIMIT REACHED, and says what the new entry adds to the spend already recorded. The entry is still written and the exit stays 0.",
+    "S3 \"Spend entries\" and the append row in the CLI table describe the new output, say a run total or a comparison with the estimate goes in other data keys or in why, and record Beau's answer to the public-api gate."
+  ],
+  "claims": [
+    {
+      "claim": "A fixture run whose last spend entry holds the whole run's spend gets, at append time, what the entry adds to the spend already recorded, the overstated sum over the budget and LIMIT REACHED. Before the fix it got only the appended line.",
+      "verdict": "VERIFIED",
+      "check": "tests/test_spend.py AppendSpendReportTest on Python 3.12, at the test-only commit and at the fix commit",
+      "commit": "0f4b4da",
+      "record": ".changes/2026-11-29-append-spend-report/fixture-before-after.txt",
+      "remaining": "Nothing flags a running total that stays under budget: the output shows it adding to what is already recorded, and the writer has to notice. An amount alone can't tell a total from a large increment."
+    },
+    {
+      "claim": "Ledgers written before this change still verify.",
+      "verdict": "VERIFIED",
+      "check": ".agents/checklist.json entry-format: ci/run_ledger.py verify on this checkout and on another repo's sealed runs, Python 3.12",
+      "commit": "0f4b4da",
+      "record": ".changes/2026-11-29-append-spend-report/entry-format-verify.txt",
+      "remaining": "The checklist's second half, verify on another repo's sealed runs, also printed ok, but that repo is private, so its output is not kept here."
+    }
+  ],
+  "next": [
+    {
+      "item": "Large work item and show-me-your-work say a spend entry is the spend since the previous one, and the close compares `ledger spend`'s total with the estimate in a decision entry",
+      "source": "a follow-up this work created (the agent-kit PR opened with this one)",
+      "why_now": "The old close step asked for a final spend entry compared with the estimate, which is how a run total got recorded as an entry.",
+      "impact": "Agents closing a run stop recording the run's spend twice, so the CFO books import the right figure without an adjustment."
+    }
+  ],
+  "release": {
+    "note": "`ledger append` of a spend entry now prints the run's summed spend against the budget, so a running total recorded by mistake shows up as an overstated sum and any limit it reaches when it is written."
+  }
+}
