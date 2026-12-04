@@ -114,3 +114,18 @@ in the same bump (IDEAS).
 `ledger verify --base origin/main`, has a planted secret in its evidence redacted, and
 `ledger show` prints it.
 **Status:** Done, 2026-11-25, in [pull request 45](https://github.com/lyddonb/agent-ledger/pull/45). `ledger append` writes flags; no `--flag` shorthand (IDEAS, `ledger flag`). agent-kit R45 can start.
+
+## Context audit unit
+
+### Context audit unit 1. Spec tables come from the code, acceptance boxes from tests
+**What:** About 41 KB of specs S1 to S3, which `AGENTS.md` sends agents to, restate `cli.py`,
+`charter.py` and `verify.py`. The command, gate and problem-kind tables are generated from the
+code, and each acceptance box names the test that proves it; a test fails on a box with no test
+or a test id that does not exist. S3's boxes at lines 331 to 333 are tested today but unticked.
+The normative rules (field meanings, canonical form, lifecycle, tiers) stay as prose. Also fix the
+playbook text agent-kit owns that says `charter approve` refuses a second approval (agent-kit R64).
+**Where:** `docs/specs/`, a generator under `scripts/`, `tests/test_spec_acceptance.py`.
+**Depends on:** nothing.
+**Starts when:** now: a context-audit charter Beau approved 2026-12-03 (agent-kit R62 is the audit).
+**Done when:** the generated tables match the code in CI, and the acceptance test fails when a box
+names a missing test.
