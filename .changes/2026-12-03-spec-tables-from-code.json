@@ -29,6 +29,7 @@
       "verdict": "VERIFIED",
       "check": ".agents/checklist.json entry-format: ci/run_ledger.py verify on this checkout, Python 3.12; no entry-format code changed, only the spec text and a gate-description table in charter.py",
       "commit": "140ca8c",
+      "record": ".changes/2026-12-03-spec-tables-from-code/entry-format-verify.txt",
       "remaining": "The checklist's second half (another repo's sealed runs) was not run; no code that writes or reads entries changed."
     }
   ],
