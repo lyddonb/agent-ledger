@@ -100,8 +100,8 @@ Every ledger entry carries an `actor`:
 
 ## Acceptance criteria
 
-- [x] `agentfiles sync builder` writes a valid `~/.agents/policy.yaml` with the default gates. Proof in another repo: agentfiles `tests/test_policy.py` (M0 unit 7).
-- [x] A project policy that omits a user gate still enforces it; a test proves the union. Proof in another repo: agentfiles `tests/test_policy.py`.
+- [x] `agentfiles sync` writes a valid `~/.agents/policy.yaml` with the default gates. Proof in another repo: agentfiles `tests/test_policy.py` `PolicySyncTest.test_sync_writes_the_merged_policy_and_uninstall_removes_it`, which syncs the `governed` profile; no test syncs `builder` itself.
+- [x] A project policy that omits a user gate still enforces it; a test proves the union. Proof in another repo: agentfiles `tests/test_policy.py` `ProjectPolicyCheckTest.test_a_user_gate_the_project_omits_is_still_required`.
 - [ ] A charter budget above the project ceiling fails `ledger charter check`. No test yet: `ledger charter check` does not read the project policy.
 - [x] Every ledger entry from a test run has an actor with `on_behalf_of` set. Proof: `test_entry.EntryModelTest.test_actor_fields_are_required`.
 - [ ] A scheduled test run's entries name the schedule's creator. No test yet: schedules are not built.
