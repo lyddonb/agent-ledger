@@ -28,13 +28,19 @@ One JSON object per line:
 | `ts` | UTC time, ISO 8601, to the second: `2026-11-08T19:51:55Z` |
 | `run_id` | The run this belongs to |
 | `actor` | Agent or human, per S2 |
-| `type` | `charter`, `approval`, `state`, `decision`, `gate`, `gate-answer`, `verification`, `review`, `spend`, `lever`, `lesson`, `session`, `seal` |
+| `type` | One of the entry types listed below |
 | `summary` | One line: what happened |
 | `why` | One line: the reason |
 | `evidence` | Pointers: commit SHAs, PR numbers, file paths with line, artifact hashes. Never pasted content |
 | `data` | Type-specific fields, such as `{usd_micros, tokens, wall_s}` for `spend` (see Spend entries) or `{verdict}` for `verification` |
 | `prev` | The previous entry's hash, or `genesis:<run-id>` for the first |
 | `hash` | SHA-256 of this entry's canonical JSON (sorted keys, no spaces) without `hash` |
+
+Entry types:
+
+<!-- GENERATED: entry-types (scripts/gen_spec_tables.py) -->
+`charter`, `approval`, `state`, `decision`, `gate`, `gate-answer`, `verification`, `review`, `spend`, `lever`, `lesson`, `session`, `seal`. Only a human actor may write `approval`, `gate-answer`.
+<!-- END GENERATED: entry-types -->
 
 Every field is always present, and no other keys are allowed. The v1 rules, exactly:
 
@@ -164,6 +170,12 @@ This section is normative. A verifier in any language must agree with it byte fo
 
 ### What `ledger verify` detects
 
+Problem kinds, as the CLI prints them:
+
+<!-- GENERATED: problem-kinds (scripts/gen_spec_tables.py) -->
+`missing-ledger`, `not-a-file`, `empty-ledger`, `bad-run-folder`, `torn-line`, `bad-framing`, `bad-utf8`, `bad-json`, `non-canonical`, `unsupported-version`, `schema`, `hash-mismatch`, `seq-mismatch`, `prev-mismatch`, `run-id-mismatch`, `duplicate-seal`, `after-seal`, `unindexed-seal`, `index-mismatch`, `seal-commit`, `base-changed`, `uncommitted`
+<!-- END GENERATED: problem-kinds -->
+
 Each line is linked to the previous line's stored `seq` and `hash`, so a problem is reported first on the line where it shows, not on every line after it. When a line can't be parsed, the next line's links are unchecked; the run fails, but a deletion right after an unreadable line isn't reported on its own. A `ledger.jsonl` that is a symlink or not a regular file fails (`not-a-file`). Messages quote found values ASCII-escaped and truncated.
 
 | Change to the file | Reported |
@@ -207,21 +219,36 @@ The base check covers every `ledger.jsonl` under `.audit/runs` and `.audit/INDEX
 
 `ledger` is a standard-library Python CLI in this repo, installed once per machine (agentfiles installs it) and pinned by version in CI. bstack's show-me-your-work keeps its review steps and calls the CLI instead of `log.sh`.
 
-| Command | Does |
+<!-- GENERATED: cli-commands (scripts/gen_spec_tables.py) -->
+| Usage | Summary |
 |---|---|
-| `ledger init <slug> --actor A [--date D] [--why W]` | Creates the run folder (or uses an existing one) and the first entry, a `state` entry with `data` `{"state": "started"}`, chained to `genesis:<run-id>`. The run id is `<date>-<slug>`; the date defaults to today. Refuses a run that already has a ledger (built in M0 unit 2) |
-| `ledger append --run R --actor A --type T --summary S --why W [--evidence E]... [--data JSON]` | Redacts summary, why, evidence and data (built in M0 unit 3), chains and writes one entry through each configured sink. Refuses a run whose ledger fails verify: exit 1 with the problems, as `verify` prints them (built in M0 unit 2). After a `spend` entry it also prints the run's spend against the budget, as `ledger spend` does; the exit stays 0 (see Spend entries) |
-| `ledger verify [--base origin/main]` | Checks every chain, `INDEX.jsonl` and the seals, and with `--base` that lines at the base are unchanged (built in M0 unit 4) |
-| `ledger verify RUN_FOLDER` | Checks one run's chain (built in M0 unit 1). Exit 0 verified, 1 failed, 2 usage or read error |
-| `ledger show <run-id>` | Prints a readable table, newest last, after verifying the run; a run that fails verify prints the problems instead and exits 1 (built in M0 unit 2) |
-| `ledger session add <file> --run R --actor A [--session ID] [--redact-pattern P]...` | Redacts, compresses and stores a transcript, then appends a `session` entry with both hashes. Exit 0 archived (or unchanged since the last add), 1 not archived because redaction couldn't be confirmed (a `session` entry still records where the transcript is), 2 usage or read error (built in M0 unit 3) |
-| `ledger seal <run-id> --actor A [--why W]` | Writes the `seal` entry (its `prev` is the final hash; it names the HEAD commit) and appends the run to `INDEX.jsonl`. Re-running it indexes a sealed run that has no line (built in M0 unit 4). It warns when no `spend` entry follows the run's last `verification`, since the final unit's spend is then missing; it still seals |
-| `ledger spend <run-id>` | Adds up the run's `spend` entries and prints used, limit and what is left for the charter's `budget.usd` and `budget.tokens`, after verifying the run. Exit 0 under both limits, 1 at or over either (or the run fails verify), 2 unreadable (see Spend entries) |
-| `ledger receipts <run-id>` | Prints the run's receipts as a Markdown table, one row per criterion with its latest verdict, after verifying the run (see Receipt entries). Exit 0 printed, 1 the run fails verify, 2 unreadable |
-| `ledger charter ...` | Charter commands from S1 |
-| `ledger import-tsv <file> --actor A --record-actor A [--slug S] [--date D] [--why W] [--redact-pattern P]...` | Copies an old `decisions.tsv` trail into a new run, one imported `decision` entry per record, written whole or not at all (see Migration). Exit 0 imported, 2 not imported |
+| `ledger init [--date DATE] --actor ACTOR [--why WHY] [--redact-pattern REGEX] slug` | start a run: create its folder and genesis entry |
+| `ledger append --run RUN_ID --actor ACTOR --type {charter,approval,state,decision,gate,gate-answer,verification,review,spend,lever,lesson,session,seal} --summary SUMMARY --why WHY [--evidence EVIDENCE] [--data DATA] [--typed-by-me] [--redact-pattern REGEX]` | redact, chain and write one ledger entry |
+| `ledger verify [--base REF] [RUN_FOLDER]` | check every run, the index and seals, or one run's chain |
+| `ledger show RUN_ID` | print a run's ledger as a table |
+| `ledger seal --actor ACTOR [--why WHY] RUN_ID` | close a run's chain and anchor it in INDEX.jsonl |
+| `ledger spend RUN_ID` | sum a run's spend entries against its charter budget |
+| `ledger receipts RUN_ID` | print a run's verification receipts as a Markdown table |
+| `ledger session add --run RUN_ID --actor ACTOR [--session ID] [--redact-pattern REGEX] FILE` | redact, compress and archive a transcript, then record it |
+| `ledger import-tsv --actor ACTOR --record-actor RECORD_ACTOR [--slug SLUG] [--date DATE] [--why WHY] [--redact-pattern REGEX] FILE` | convert a show-me-your-work decisions.tsv into a run |
+| `ledger scan [--base REF] [--redact-pattern REGEX]` | look for secrets anywhere in .audit |
+<!-- END GENERATED: cli-commands -->
 
-`--actor` is the S2 actor as JSON. It is required on every write: the CLI never guesses who is acting, so a subagent can't inherit its parent's identity by accident. The run folder is `.audit/runs/<run-id>` under `--root`, which defaults to the nearest folder holding `.git`.
+`ledger charter` has its own commands (S1 "The `ledger charter` commands").
+
+Behavior beyond the usage above:
+
+- **`ledger init`**: Creates the run folder (or uses an existing one) and the first entry, a `state` entry with `data` `{"state": "started"}`, chained to `genesis:<run-id>`. The run id is `<date>-<slug>`; the date defaults to today. Refuses a run that already has a ledger (built in M0 unit 2)
+- **`ledger append`**: Redacts summary, why, evidence and data (built in M0 unit 3), chains and writes one entry through each configured sink. Refuses a run whose ledger fails verify: exit 1 with the problems, as `verify` prints them (built in M0 unit 2). After a `spend` entry it also prints the run's spend against the budget, as `ledger spend` does; the exit stays 0 (see Spend entries)
+- **`ledger verify`**: Checks every chain, `INDEX.jsonl` and the seals, and with `--base` that lines at the base are unchanged (built in M0 unit 4) With a run folder: Checks one run's chain (built in M0 unit 1). Exit 0 verified, 1 failed, 2 usage or read error
+- **`ledger show`**: Prints a readable table, newest last, after verifying the run; a run that fails verify prints the problems instead and exits 1 (built in M0 unit 2)
+- **`ledger session add`**: Redacts, compresses and stores a transcript, then appends a `session` entry with both hashes. Exit 0 archived (or unchanged since the last add), 1 not archived because redaction couldn't be confirmed (a `session` entry still records where the transcript is), 2 usage or read error (built in M0 unit 3)
+- **`ledger seal`**: Writes the `seal` entry (its `prev` is the final hash; it names the HEAD commit) and appends the run to `INDEX.jsonl`. Re-running it indexes a sealed run that has no line (built in M0 unit 4). It warns when no `spend` entry follows the run's last `verification`, since the final unit's spend is then missing; it still seals
+- **`ledger spend`**: Adds up the run's `spend` entries and prints used, limit and what is left for the charter's `budget.usd` and `budget.tokens`, after verifying the run. Exit 0 under both limits, 1 at or over either (or the run fails verify), 2 unreadable (see Spend entries)
+- **`ledger receipts`**: Prints the run's receipts as a Markdown table, one row per criterion with its latest verdict, after verifying the run (see Receipt entries). Exit 0 printed, 1 the run fails verify, 2 unreadable
+- **`ledger import-tsv`**: Copies an old `decisions.tsv` trail into a new run, one imported `decision` entry per record, written whole or not at all (see Migration). Exit 0 imported, 2 not imported
+
+Every command takes `--root`. `--actor` is the S2 actor as JSON. It is required on every write: the CLI never guesses who is acting, so a subagent can't inherit its parent's identity by accident. The run folder is `.audit/runs/<run-id>` under `--root`, which defaults to the nearest folder holding `.git`.
 
 Parallel subagents append through the orchestrating agent, or take a file lock, so a chain never forks. The repo sink takes the lock itself: `write` holds `flock` on `ledger.jsonl` (exclusive to write, shared to read), re-verifies the file, and accepts an entry only if its `seq` and `prev` extend the current head. `append` re-reads the head and re-chains when it loses that race. So any writer, CLI or library, gets one chain. After taking the lock, `write` checks that the file it locked is still the one at `ledger.jsonl` (a `git checkout` replaces the file by rename) and retries if not. Rename doesn't take the lock, so `write` checks again after writing: if the file was replaced mid-write, the entry is reported as not recorded (exit 2), never as success. A write that fails partway is truncated back under the lock. On macOS, `fsync` doesn't force the drive cache (that needs `F_FULLFSYNC`), so an append can still be lost to a power cut. The lock needs `fcntl` (Linux, macOS), so `append` and `show` do too; `init` and `verify` don't. A process killed mid-write still leaves a torn last line, which verify reports and every later append refuses until a person repairs it. `ledger verify` reads without the lock, so run it when no one is appending.
 
@@ -328,9 +355,9 @@ The run is then an ordinary open run: commit it, and `ledger seal` it when nothi
 
 ## Acceptance criteria
 
-- [ ] Editing any past line of a ledger makes `ledger verify` fail and names the line.
-- [ ] Deleting a line or reordering two lines fails verification.
-- [ ] A planted fake secret in a transcript is redacted before it reaches git; the CI scan finds nothing.
-- [x] Two subagents appending at once produce one valid chain (`tests/test_sink.py` `ConcurrentAppendTest`, M0 unit 2).
-- [x] A sealed run's `INDEX.jsonl` entry names a commit that exists on `main` (`tests/test_seal.py`; it needs merge commits, see "Seals and INDEX.jsonl").
-- [ ] Swapping the repo sink for a test sink needs only a policy change.
+- [x] Editing any past line of a ledger makes `ledger verify` fail and names the line. Proof: `test_verify_properties.VerifyPropertyTest.test_any_changed_byte_is_named`.
+- [x] Deleting a line or reordering two lines fails verification. Proof: `test_verify_properties.VerifyPropertyTest.test_any_deleted_line_except_the_last_is_named`, `test_verify_properties.VerifyPropertyTest.test_any_reordered_pair_is_named`. Deleting the last line is a documented blind spot that seals close (`test_verify_properties.VerifyPropertyTest.test_deleting_the_last_line_is_a_documented_blind_spot`).
+- [x] A planted fake secret in a transcript is redacted before it reaches git; the CI scan finds nothing. Proof: `test_session.SessionAddTest.test_a_planted_secret_never_reaches_the_run_folder`, `test_scan.ScanTest.test_a_clean_audit_folder_passes`, `test_scan.ActionScriptTest.test_a_secret_fails_the_job_even_when_verify_passes`.
+- [x] Two subagents appending at once produce one valid chain. Proof: `test_sink.ConcurrentAppendTest.test_two_processes_appending_at_once_make_one_chain`.
+- [x] A sealed run's `INDEX.jsonl` entry names a commit that exists on `main`; it needs merge commits (see "Seals and INDEX.jsonl"). Proof: `test_seal.SealTest.test_a_merge_commit_keeps_the_seal_commit`, `test_seal.SealTest.test_a_squash_merge_loses_the_seal_commit_and_verify_says_why`.
+- [ ] Swapping the repo sink for a test sink needs only a policy change. No test yet: the sink is chosen in code, and policy-selected sinks are not built.

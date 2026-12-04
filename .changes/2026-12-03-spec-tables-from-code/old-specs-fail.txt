@@ -1,0 +1,7 @@
+The new tests run against the specs as they were at d316ebb (the base of this change), with
+docs/specs/S*.md swapped in from that commit, on Python 3.12:
+
+FAILED (failures=19)   (18 acceptance boxes: S1 6, S2 6, S3 6; and no GENERATED block used)
+
+S3's three unticked boxes that tests/test_verify_properties.py and tests/test_session.py prove were
+among them. The specs from this change were restored afterward and the tests pass (spec-tests.txt).

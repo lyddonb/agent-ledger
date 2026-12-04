@@ -1,0 +1,2 @@
+ok: 3 runs, 3 sealed, 3 indexed
+note: without --base, lines cut from or rewritten in merged ledgers aren't checked

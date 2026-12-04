@@ -1,0 +1,47 @@
+{
+  "version": 1,
+  "goal": "Specs S1 to S3 restated command usage, gates, entry types, problem kinds and charter fields that live in code, and their acceptance boxes were ticked by hand. Both can drift from the code without anyone noticing, so an agent reading them can be told something false.",
+  "changed": [
+    "scripts/gen_spec_tables.py writes the command usage tables, entry types, problem kinds, default gates and charter fields into GENERATED blocks in S1, S2 and S3. tests/test_spec_tables.py fails when a block is stale, so the existing test job is the CI check.",
+    "charter.py holds each default gate's \"fires when\" text next to its id (GATE_FIRES); DEFAULT_GATES is derived from it, so the gate list does not change.",
+    "Every acceptance box names the unittest id that proves it (or says `No test yet:` and why). tests/test_spec_acceptance.py fails on a ticked box with a missing test id, a ticked box with none, or an unticked box that doesn't say why. S3's three boxes that tests already prove are now ticked.",
+    "The hand-written command, gate and field enumerations in the specs are removed; command behavior beyond usage stays as prose bullets."
+  ],
+  "claims": [
+    {
+      "claim": "A stale GENERATED block, or an acceptance box that names a missing test, fails the suite.",
+      "verdict": "VERIFIED",
+      "check": "Edited one generated gate row and renamed one cited test id in the specs; tests/test_spec_tables.py and tests/test_spec_acceptance.py each failed, then passed after the edit was reverted. Python 3.12.",
+      "commit": "5932a61",
+      "record": ".changes/2026-12-03-spec-tables-from-code/spec-tests.txt",
+      "remaining": "Python 3.10 and 3.13 formatting of argparse usage lines was not run here; the test matrix in CI covers it."
+    },
+    {
+      "claim": "The checks fail on a real past state: the specs at d316ebb.",
+      "verdict": "VERIFIED",
+      "check": "Swapped the specs from d316ebb into the tree and ran both test files.",
+      "commit": "5932a61",
+      "record": ".changes/2026-12-03-spec-tables-from-code/old-specs-fail.txt",
+      "remaining": "Those specs predate the markers, so the stale-block half fails only by having no block; its detection is shown by the edited-row run above."
+    },
+    {
+      "claim": "Ledgers written before this change still verify.",
+      "verdict": "VERIFIED",
+      "check": ".agents/checklist.json entry-format: ci/run_ledger.py verify on this checkout, Python 3.12; no entry-format code changed, only the spec text and a gate-description table in charter.py",
+      "commit": "5932a61",
+      "record": ".changes/2026-12-03-spec-tables-from-code/entry-format-verify.txt",
+      "remaining": "The checklist's second half (another repo's sealed runs) was not run; no code that writes or reads entries changed."
+    }
+  ],
+  "next": [
+    {
+      "item": "Fix the agent-kit playbook text that says `charter approve` refuses a second approval (agent-kit R64)",
+      "source": "agent-ledger ROADMAP.md, Context audit unit 1",
+      "why_now": "S1 says approving the same bytes again is a no-op, and test_approve_records_the_hash_and_editing_returns_it_to_draft proves it; the playbook disagrees.",
+      "impact": "Agents stop stopping or retrying on a second approval that is safe."
+    }
+  ],
+  "release": {
+    "none": "Spec text, a test-only generator and checks. charter.py gains a description table; the default gate list and every CLI output are unchanged."
+  }
+}

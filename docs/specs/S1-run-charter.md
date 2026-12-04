@@ -10,7 +10,7 @@ A run charter is the one document a human approves before a large run starts. It
 
 - agent-kit: a new beau-mode playbook, `large-work-item.md`. beau-mode routes to it when the work spans several PRs, runs unattended, or touches a default gate. figure-it-out calls it as its framing phase.
 - agent-kit: a charter template, `references/charter-template.md`, in beau-mode.
-- agent-ledger: `ledger charter` commands: `new`, `check`, `approve`, `render`.
+- agent-ledger: the `ledger charter` commands (listed below).
 
 ## The charter file
 
@@ -36,18 +36,50 @@ soc2: {approved_before_build: true, tested: true, independent_review: true, reco
 ---
 ```
 
-Body sections, in order: Goal, Scope and non-scope, Plan (units in order), Gates and rollback, Staffing and why, Guardrails, Security notes, Review plan, Budget and estimate, SOC 2 gaps (if any), Risks (from a short pre-mortem). A heading may add words after the name, such as `## Risks (pre-mortem)`.
+A heading may add words after its name, such as `## Risks (pre-mortem)`; `## SOC 2 gaps` is added when a `soc2` value is not `true`.
 
 ### The `ledger charter` commands (M0 unit 5)
 
-| Command | Does |
+<!-- GENERATED: charter-commands (scripts/gen_spec_tables.py) -->
+| Usage | Summary |
 |---|---|
-| `ledger charter new <slug> --title T [--tier N] [--date D]` | Writes the template to `.audit/runs/<run-id>/charter.md`; its `TODO` placeholders fail `check` until filled in. Refuses an existing charter |
-| `ledger charter check <run-id> [--require-approved]` | Prints the charter's full sha256 and every value the tools enforce, as they read it; then every problem for its tier with its line, and the approval state. Exit 0 complete, 1 problems (or not approved, with `--require-approved`), 2 unreadable |
-| `ledger charter approve <run-id> --actor HUMAN --sha256 HEX (--relayed-by AGENT --quote Q \| --typed-by-me) [--channel C]` | `--sha256` is the hash (at least 12 hex characters) that `check` printed for the version the human reviewed; a charter edited since is refused. The approval must say who typed it (S3 "Who typed a human's entry"): an agent relaying it passes `--relayed-by` and `--quote`, and `--quote` must contain that prefix, so the archived session shows which version the human approved; the human approving in their own terminal passes `--typed-by-me`, recorded as `data.self_typed`. With neither, or both, it is refused. Appends an `approval` entry whose `data.charter_sha256` (and evidence) is the charter's sha256, plus `supersedes` when it replaces an earlier approval. The charter must pass `check` and the run must be started (`ledger init`); the actor must be human. Approving the same bytes again is a no-op |
-| `ledger charter render` | M2 |
+| `ledger charter new --title TITLE [--tier {1,2,3}] [--date DATE] slug` | write a template charter for a new run |
+| `ledger charter check [--require-approved] RUN_ID` | check a charter against its tier, and show its approval |
+| `ledger charter approve --actor ACTOR --sha256 HEX [--why WHY] [--quote QUOTE] [--channel CHANNEL] [--relayed-by RELAYED_BY] [--typed-by-me] [--redact-pattern REGEX] RUN_ID` | record a human's approval of the charter as it is now |
+| `ledger charter render` | read the charter aloud or as video (M2, not built) |
+<!-- END GENERATED: charter-commands -->
 
-**What `check` requires.** Every tier: `run_id` (equal to the folder), `title`, `tier` (1 to 3), `predicate`, a non-empty `scope`, and `gates` holding every default gate from S2 (a charter adds gates, never removes one). Tier 2 and 3 add `budget` (positive `usd`, `tokens`, `max_parallel_agents`, and a `wall_clock` like `90m`, `8h` or `2d`), `estimate` (with `calls`, and no figure over the budget), `staffing` (each with role, tool, model and a positive count), `review` (`lenses` and `decision_review`), `spec_level` (types, schemas, property-tests or model-check), `rollback`, `soc2` (its four keys), and the body sections in order. Tier 3 adds `security` in `review.lenses` and `decision_review: true`. At every tier: no unknown field at the top level or in `budget`, `estimate`, `review` or `soc2` (a field nothing enforces would mislead a reviewer); `budget` and `estimate` are checked whenever present; `estimate.calls` counts are whole numbers; `scope` holds paths or `repo: [paths]` items; a `soc2` value other than `true` needs a `## SOC 2 gaps` section; no placeholder (`TODO`, `TBD`, `FIXME`, `XXX`, any case) in a key, value or the body.
+Behavior beyond the usage above:
+
+- **`ledger charter new`**: Writes the template to `.audit/runs/<run-id>/charter.md`; its `TODO` placeholders fail `check` until filled in. Refuses an existing charter
+- **`ledger charter check`**: Prints the charter's full sha256 and every value the tools enforce, as they read it; then every problem for its tier with its line, and the approval state. Exit 0 complete, 1 problems (or not approved, with `--require-approved`), 2 unreadable
+- **`ledger charter approve`**: `--sha256` is the hash (at least 12 hex characters) that `check` printed for the version the human reviewed; a charter edited since is refused. The approval must say who typed it (S3 "Who typed a human's entry"): an agent relaying it passes `--relayed-by` and `--quote`, and `--quote` must contain that prefix, so the archived session shows which version the human approved; the human approving in their own terminal passes `--typed-by-me`, recorded as `data.self_typed`. With neither, or both, it is refused. Appends an `approval` entry whose `data.charter_sha256` (and evidence) is the charter's sha256, plus `supersedes` when it replaces an earlier approval. The charter must pass `check` and the run must be started (`ledger init`); the actor must be human. Approving the same bytes again is a no-op
+
+The front matter holds exactly these keys; the body sections follow in order.
+
+<!-- GENERATED: charter-fields (scripts/gen_spec_tables.py) -->
+| Front matter key | Nested keys |
+|---|---|
+| `run_id` |  |
+| `title` |  |
+| `tier` |  |
+| `predicate` |  |
+| `scope` |  |
+| `budget` | `usd`, `tokens`, `wall_clock`, `max_parallel_agents` |
+| `estimate` | `usd`, `tokens`, `wall_clock`, `calls` |
+| `gates` |  |
+| `staffing` |  |
+| `review` | `lenses`, `decision_review` |
+| `spec_level` |  |
+| `rollback` |  |
+| `soc2` | `approved_before_build`, `tested`, `independent_review`, `recorded` |
+
+`spec_level` is one of `types`, `schemas`, `property-tests`, `model-check`.
+
+Body sections, in order: Goal, Scope and non-scope, Plan, Gates and rollback, Staffing and why, Guardrails, Security notes, Review plan, Budget and estimate, Risks.
+<!-- END GENERATED: charter-fields -->
+
+**What `check` requires.** Every tier: `run_id` (equal to the folder), `title`, `tier` (1 to 3), `predicate`, a non-empty `scope`, and `gates` holding every default gate from S2 (a charter adds gates, never removes one). Tier 2 and 3 add `budget` (positive `usd`, `tokens`, `max_parallel_agents`, and a `wall_clock` like `90m`, `8h` or `2d`), `estimate` (with `calls`, and no figure over the budget), `staffing` (each with role, tool, model and a positive count), `review` (`lenses` and `decision_review`), `spec_level`, `rollback`, `soc2` (all its keys), and the body sections in order. Tier 3 adds `security` in `review.lenses` and `decision_review: true`. At every tier: no unknown field at the top level or in `budget`, `estimate`, `review` or `soc2` (a field nothing enforces would mislead a reviewer); `budget` and `estimate` are checked whenever present; `estimate.calls` counts are whole numbers; `scope` holds paths or `repo: [paths]` items; a `soc2` value other than `true` needs a `## SOC 2 gaps` section; no placeholder (`TODO`, `TBD`, `FIXME`, `XXX`, any case) in a key, value or the body.
 
 **Approval state.** The ledger is the source of truth: the charter is approved when the latest approval entry names its exact sha256, stale when that approval names an earlier version (the charter was edited, so it is back to draft), and draft otherwise. Only a human entry counts. Approvals written before these commands carry the hash only in evidence, as exactly `charter.md sha256 <hex>` or `charter.md sha256 <hex>, as committed in <commit>`; `check` reads that form too.
 
@@ -88,9 +120,9 @@ A run moves through fixed states, and every move is a ledger entry (S3):
 
 ## Acceptance criteria
 
-- [ ] beau-mode routes a multi-PR or unattended task to the Large work item playbook.
-- [x] `ledger charter check` rejects a charter missing any required field for its tier (`tests/test_charter.py`).
-- [x] Approving writes a ledger entry with the approver and the charter hash; editing afterward forces re-approval (`tests/test_charter.py`).
-- [ ] A test run reaches a gate, stops only that thread, and resumes after an approval entry.
-- [ ] Close reports planned versus recorded calls and spend.
-- [ ] One real tier 2 run completes end to end with an approved charter.
+- [ ] beau-mode routes a multi-PR or unattended task to the Large work item playbook. No test yet: the playbook is agent-kit prose with no check.
+- [x] `ledger charter check` rejects a charter missing any required field for its tier. Proof: `test_charter.CheckTest.test_each_required_field_is_named_when_missing`, `test_charter.CheckTest.test_tier_1_needs_only_the_basics`.
+- [x] Approving writes a ledger entry with the approver and the charter hash; editing afterward forces re-approval. Proof: `test_charter.ApprovalTest.test_approve_records_the_hash_and_editing_returns_it_to_draft`.
+- [ ] A test run reaches a gate, stops only that thread, and resumes after an approval entry. No test yet: gate stops are agent behavior, and only the `gate` and `gate-answer` entry types are built.
+- [ ] Close reports planned versus recorded calls and spend. No test yet: `ledger spend` sums spend, and the comparison of planned and recorded calls is not built.
+- [ ] One real tier 2 run completes end to end with an approved charter. No test yet: ROADMAP.md records the gate run that did this; it is a run, not a test.

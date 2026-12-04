@@ -27,8 +27,19 @@ CHARTER_FILE = "charter.md"
 
 # S2's default gates. A charter may add gates but never remove one (S2 "Files and precedence");
 # policy files can add more, which unit 7 reads.
-DEFAULT_GATES = ("migration", "delete-data", "public-api", "deploy", "auth-permissions",
-                 "new-dependency", "secrets", "outbound-message", "license", "spend")
+GATE_FIRES = {
+    "migration": "A schema or data migration touches shared data",
+    "delete-data": "Data, branches or files outside the run's scope would be deleted",
+    "public-api": "A public API, protocol or CLI contract changes",
+    "deploy": "Anything deploys, or infrastructure changes",
+    "auth-permissions": "Auth, permissions or access control code changes",
+    "new-dependency": "A package or service dependency is added",
+    "secrets": "A secret, credential or key would be read, created or rotated",
+    "outbound-message": "A message goes to a person outside the session",
+    "license": "A license changes, or code under a new license comes in",
+    "spend": "Any budget limit, or the stop-loss, is reached",
+}
+DEFAULT_GATES = tuple(GATE_FIRES)
 SPEC_LEVELS = ("types", "schemas", "property-tests", "model-check")
 SOC2_KEYS = ("approved_before_build", "tested", "independent_review", "recorded")
 TOP_KEYS = ("run_id", "title", "tier", "predicate", "scope", "budget", "estimate", "gates", "staffing",
