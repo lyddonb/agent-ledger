@@ -12,7 +12,7 @@
       "claim": "A stale GENERATED block, or an acceptance box that names a missing test, fails the suite.",
       "verdict": "VERIFIED",
       "check": "Edited one generated gate row and renamed one cited test id in the specs; tests/test_spec_tables.py and tests/test_spec_acceptance.py each failed, then passed after the edit was reverted. Python 3.12.",
-      "commit": "140ca8c",
+      "commit": "5932a61",
       "record": ".changes/2026-12-03-spec-tables-from-code/spec-tests.txt",
       "remaining": "Python 3.10 and 3.13 formatting of argparse usage lines was not run here; the test matrix in CI covers it."
     },
@@ -20,7 +20,7 @@
       "claim": "The checks fail on a real past state: the specs at d316ebb.",
       "verdict": "VERIFIED",
       "check": "Swapped the specs from d316ebb into the tree and ran both test files.",
-      "commit": "140ca8c",
+      "commit": "5932a61",
       "record": ".changes/2026-12-03-spec-tables-from-code/old-specs-fail.txt",
       "remaining": "Those specs predate the markers, so the stale-block half fails only by having no block; its detection is shown by the edited-row run above."
     },
@@ -28,7 +28,7 @@
       "claim": "Ledgers written before this change still verify.",
       "verdict": "VERIFIED",
       "check": ".agents/checklist.json entry-format: ci/run_ledger.py verify on this checkout, Python 3.12; no entry-format code changed, only the spec text and a gate-description table in charter.py",
-      "commit": "140ca8c",
+      "commit": "5932a61",
       "record": ".changes/2026-12-03-spec-tables-from-code/entry-format-verify.txt",
       "remaining": "The checklist's second half (another repo's sealed runs) was not run; no code that writes or reads entries changed."
     }
