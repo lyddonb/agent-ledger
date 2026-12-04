@@ -22,7 +22,8 @@ BLOCK = re.compile(r"(<!-- GENERATED: (?P<id>[a-z-]+) \(scripts/gen_spec_tables\
 
 
 def _usage(parser) -> str:
-    text = " ".join(parser.format_usage().removeprefix("usage:").split())
+    plain = re.sub(r"\x1b\[[0-9;]*m", "", parser.format_usage())
+    text = " ".join(plain.removeprefix("usage:").split())
     return text.replace(" [-h]", "", 1).replace(" [--root ROOT]", "")
 
 
