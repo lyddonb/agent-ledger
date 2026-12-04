@@ -20,17 +20,7 @@ Stricter always wins. Gates and the security rules that add protection (sandboxe
 
 ```yaml
 version: 1
-gates:                         # ids; the default list below
-  - migration
-  - delete-data
-  - public-api
-  - deploy
-  - auth-permissions
-  - new-dependency
-  - secrets
-  - outbound-message
-  - license
-  - spend
+gates: []                      # ids added to the default gates below
 budgets:
   tier2: {usd: 50, tokens: 8000000, wall_clock: 8h, max_parallel_agents: 4}
   tier3: {usd: 150, tokens: 20000000, wall_clock: 24h, max_parallel_agents: 6}
@@ -71,6 +61,7 @@ A gate waits for a person. A check is a machine verdict: a hook or script that j
 
 ## Default gates
 
+<!-- GENERATED: default-gates (scripts/gen_spec_tables.py) -->
 | Gate | Fires when |
 |---|---|
 | `migration` | A schema or data migration touches shared data |
@@ -83,6 +74,7 @@ A gate waits for a person. A check is a machine verdict: a hook or script that j
 | `outbound-message` | A message goes to a person outside the session |
 | `license` | A license changes, or code under a new license comes in |
 | `spend` | Any budget limit, or the stop-loss, is reached |
+<!-- END GENERATED: default-gates -->
 
 ## Identity
 
@@ -108,9 +100,9 @@ Every ledger entry carries an `actor`:
 
 ## Acceptance criteria
 
-- [x] `agentfiles sync builder` writes a valid `~/.agents/policy.yaml` with the default gates (agentfiles `tests/test_policy.py`, M0 unit 7).
-- [x] A project policy that omits a user gate still enforces it; a test proves the union (agentfiles `policy check`, `tests/test_policy.py`).
-- [ ] A charter budget above the project ceiling fails `ledger charter check`.
-- [ ] Every ledger entry from a test run has an actor with `on_behalf_of` set.
-- [ ] A scheduled test run's entries name the schedule's creator.
-- [ ] A profile that sets `commit-gate: enforce` and a `local.yaml` that sets it to `off` sync to `enforce`; a project file that sets it to `observe` leaves it at `enforce`, and one that names an unknown id fails `agentfiles policy check` (agentfiles `tests/test_policy.py`, agent-kit R32).
+- [x] `agentfiles sync builder` writes a valid `~/.agents/policy.yaml` with the default gates. Proof in another repo: agentfiles `tests/test_policy.py` (M0 unit 7).
+- [x] A project policy that omits a user gate still enforces it; a test proves the union. Proof in another repo: agentfiles `tests/test_policy.py`.
+- [ ] A charter budget above the project ceiling fails `ledger charter check`. No test yet: `ledger charter check` does not read the project policy.
+- [x] Every ledger entry from a test run has an actor with `on_behalf_of` set. Proof: `test_entry.EntryModelTest.test_actor_fields_are_required`.
+- [ ] A scheduled test run's entries name the schedule's creator. No test yet: schedules are not built.
+- [ ] A profile that sets `commit-gate: enforce` and a `local.yaml` that sets it to `off` sync to `enforce`; a project file that sets it to `observe` leaves it at `enforce`, and one that names an unknown id fails `agentfiles policy check` No test yet: it needs agentfiles `tests/test_policy.py` (agent-kit R32), which nothing here runs.
