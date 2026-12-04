@@ -1,0 +1,14 @@
+test_a_box_naming_a_missing_test_fails (tests.test_spec_acceptance.SpecAcceptanceTest.test_a_box_naming_a_missing_test_fails) ... ok
+test_a_box_with_no_test_fails (tests.test_spec_acceptance.SpecAcceptanceTest.test_a_box_with_no_test_fails) ... ok
+test_a_real_test_and_an_honest_open_box_pass (tests.test_spec_acceptance.SpecAcceptanceTest.test_a_real_test_and_an_honest_open_box_pass) ... ok
+test_every_box_in_the_specs_has_a_test_that_exists (tests.test_spec_acceptance.SpecAcceptanceTest.test_every_box_in_the_specs_has_a_test_that_exists) ... ok
+test_a_stale_block_is_found_and_rewritten (tests.test_spec_tables.SpecTablesTest.test_a_stale_block_is_found_and_rewritten) ... ok
+test_every_block_in_the_specs_is_a_known_generator (tests.test_spec_tables.SpecTablesTest.test_every_block_in_the_specs_is_a_known_generator) ... ok
+test_every_generated_block_matches_the_code (tests.test_spec_tables.SpecTablesTest.test_every_generated_block_matches_the_code) ... ok
+test_every_generator_is_used_in_a_spec (tests.test_spec_tables.SpecTablesTest.test_every_generator_is_used_in_a_spec) ... ok
+test_every_problem_kind_the_spec_prose_describes_is_a_real_kind (tests.test_spec_tables.SpecTablesTest.test_every_problem_kind_the_spec_prose_describes_is_a_real_kind) ... ok
+
+----------------------------------------------------------------------
+Ran 9 tests in 0.117s
+
+OK
