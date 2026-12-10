@@ -1,0 +1,11 @@
+{
+ "bytes": {
+  "always": 870,
+  "index": 374,
+  "invoke": 9968,
+  "plan": 21469,
+  "read": 124190
+ },
+ "date": "2026-12-08",
+ "report": "context-prune run, 2026-12-03 to 2026-12-08"
+}

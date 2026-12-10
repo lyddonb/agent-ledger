@@ -1,0 +1,7 @@
+$ context_audit.py due agent-ledger  (on origin/main)
+due	agent-ledger	no .agents/context-audit.json
+exit 1
+
+$ context_audit.py due agent-ledger  (at ab53f46)
+ok	agent-ledger	audited 2026-12-08
+exit 0
