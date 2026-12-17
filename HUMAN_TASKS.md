@@ -4,7 +4,7 @@ Things an agent cannot or should not do. **🚧 BLOCKER** items block other work
 
 | # | Task | Status |
 |---|---|---|
-| H1 | Confirm the name `agent-ledger` (CLI `ledger`) | To do |
+| H1 | Confirm the name `agent-ledger` (CLI `ledger`) | Done 2026-12-10: the name stays |
 | H2 | Create the GitHub repo and push | Done; public since 2026-11-14 |
 | H3 | Turn on Actions and protect `main` (no force-push) | Done 2026-11-08: Actions on; main requires a PR and the three test checks, admins included, no force-push or deletion. |
 | H4 | Approve the M0 charter | Done 2026-11-08 |
@@ -15,7 +15,9 @@ Things an agent cannot or should not do. **🚧 BLOCKER** items block other work
 | H9 | Decide whether evals may spend model calls in CI | Done 2026-11-21: local only for now |
 | H10 | H9 again, with a cost per case run: may agent-kit's CI run the M3 unit 1 cases? | Done 2026-11-26: stay local |
 
-### H1. Confirm the name
+### H1. Confirm the name — Done
+**Answer (2026-12-10):** The name stays. Beau accepted closing this in the queue review of that day. The repo has been public under this name since 2026-11-14, and agentfiles installs `ledger` from it.
+
 Renaming is cheap until the repo is public and `uses: lyddonb/agent-ledger@v1` appears in other repos' CI. Rename the folder, `pyproject.toml`, the README and the specs if you want something else.
 
 ### H2. Create the GitHub repo and push — Done
