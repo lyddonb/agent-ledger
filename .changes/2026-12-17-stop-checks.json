@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "goal": "Close the gap where bstack's Stop hook did nothing outside agent-kit: give this repo a stop check, so an agent that finishes with it failing is sent back.",
+  "changed": [
+    ".agents/checks.yaml names one stop check: the unit tests on Python 3.12 through uv."
+  ],
+  "claims": [
+    {
+      "claim": "The Stop hook's own parser reads the file as one command, and its runner passes it on a clean tree and fails it on a deliberately broken one.",
+      "verdict": "VERIFIED",
+      "check": "parse_config and run_checks from bstack's hooks/stop_checks.py, run in this branch's worktree, before and after a deliberate break that was then removed",
+      "commit": "d65092a",
+      "record": ".changes/2026-12-17-stop-checks/proof.txt",
+      "remaining": "The hook reads the file from the default branch, so no live Stop event has run this check yet; the first session after the merge is that run."
+    }
+  ],
+  "next": [],
+  "release": {
+    "note": "An agent that finishes after changing this repo now has its stop check run by bstack's Stop hook."
+  }
+}

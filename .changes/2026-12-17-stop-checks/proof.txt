@@ -1,0 +1,5 @@
+[clean tree] parsed 1 command(s), timeout_s 120
+[clean tree] result: PASS in 37s
+[deliberately broken tree] parsed 1 command(s), timeout_s 120
+[deliberately broken tree] result: FAIL in 37s
+[deliberately broken tree] failing command: uv run --no-project --python 3.12 python -m unittest discover -s tests
