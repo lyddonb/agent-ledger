@@ -213,7 +213,7 @@ def _cli(ns: argparse.Namespace) -> int:
         args = args[1:]
     if not args:
         raise HarnessError("nothing to run: `control-ledger cli -- <ledger args>`, such as `cli -- verify`")
-    if "approve" in args and any(len(flag) > 2 and "--typed-by-me".startswith(flag)
+    if ("charter", "approve") in zip(args, args[1:]) and any(len(flag) > 2 and "--typed-by-me".startswith(flag)
                                  for flag in (a.split("=")[0] for a in args)):
         raise HarnessError("--typed-by-me says a human typed the command, and an agent never does: record a human's "
                            "approval with `--channel` and `--relayed-by` (see `ledger charter approve --help`)")
