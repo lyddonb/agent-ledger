@@ -1,16 +1,17 @@
 """Reviews: a `review` entry that records one reviewer's one pass, by lens or as a decision review
 (S3 "Review entries"). `parse_review` holds every rule for `data.review`, so `ledger append` and any
 command that reads reviews can't disagree about what a valid review is. Only a `review` entry is a
-review: the caller checks the entry's type, as `run.check_review` does."""
+review: the caller checks the entry's type, as `run.check_review` does. `collect_reviews` and
+`compare` read a run's reviews against its charter's review plan (S3 "Review entries")."""
 from __future__ import annotations
 
 import re
 from dataclasses import dataclass
 from enum import Enum
-from typing import Any, Mapping
+from typing import Any, Mapping, Sequence
 
-from ._text import visible
-from .entry import EntryError
+from ._text import code_span, visible
+from .entry import Entry, EntryError, EntryType
 
 LENSES = ("correctness", "security", "operability", "maintainer", "customer", "compliance", "cost")
 FAMILY_RE = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
@@ -119,3 +120,143 @@ def parse_review(data: Mapping[str, Any]) -> LensReview | DecisionReview | None:
     if kinds[kind] is ReviewKind.LENS:
         return LensReview(reviewer, lenses, phase, findings, open_, independent)
     return DecisionReview(reviewer, phase, findings, open_, independent)
+
+
+@dataclass(frozen=True)
+class ReviewRow:
+    review: LensReview | DecisionReview
+    seq: int
+
+
+@dataclass(frozen=True)
+class Collected:
+    rows: tuple[ReviewRow, ...]      # valid marked reviews, in seq order
+    invalid: tuple[int, ...] = ()    # seqs of marked reviews that break the rules
+    unmarked: tuple[int, ...] = ()   # seqs of review entries with no `data.review`
+
+
+def collect_reviews(entries: Sequence[Entry]) -> Collected:
+    rows: list[ReviewRow] = []
+    invalid: list[int] = []
+    unmarked: list[int] = []
+    for e in entries:
+        if e.type is not EntryType.REVIEW:
+            continue
+        try:
+            review = parse_review(e.data)
+        except EntryError:
+            invalid.append(e.seq)
+            continue
+        if review is None:
+            unmarked.append(e.seq)
+        else:
+            rows.append(ReviewRow(review, e.seq))
+    return Collected(tuple(rows), tuple(invalid), tuple(unmarked))
+
+
+@dataclass(frozen=True)
+class ReviewPlan:
+    lenses: tuple[str, ...]
+    tier: int | None
+    decision_review: bool
+    planned: int | None  # estimate.calls.reviews
+
+    @classmethod
+    def from_charter(cls, fields: Mapping[str, Any]) -> ReviewPlan | None:
+        """The plan in a charter's front matter, or None when it has no `review` map."""
+        review = fields.get("review")
+        if not isinstance(review, Mapping):
+            return None
+        lenses = review.get("lenses")
+        tier = fields.get("tier")
+        estimate = fields.get("estimate")
+        calls = estimate.get("calls") if isinstance(estimate, Mapping) else None
+        planned = calls.get("reviews") if isinstance(calls, Mapping) else None
+        return cls(tuple(l for l in lenses if isinstance(l, str)) if isinstance(lenses, list) else (),
+                   tier if type(tier) is int else None, review.get("decision_review") is True,
+                   planned if type(planned) is int else None)
+
+
+@dataclass(frozen=True)
+class Check:
+    ok: bool
+    text: str
+
+
+@dataclass(frozen=True)
+class Comparison:
+    checks: tuple[Check, ...]
+    count: str
+
+    @property
+    def missing(self) -> tuple[Check, ...]:
+        return tuple(c for c in self.checks if not c.ok)
+
+
+def _names(items: Sequence[str]) -> str:
+    return ", ".join(code_span(i) for i in items)
+
+
+def compare(plan: ReviewPlan, rows: Sequence[ReviewRow]) -> Comparison:
+    """Each rule of the plan against the valid marked reviews. The count is information, not a rule."""
+    lens_rows = [r.review for r in rows if isinstance(r.review, LensReview)]
+    decisions = [r.review for r in rows if isinstance(r.review, DecisionReview)]
+    checks: list[Check] = []
+
+    if plan.lenses:
+        reviewed = {lens for r in lens_rows for lens in r.lenses}
+        absent = [lens for lens in plan.lenses if lens not in reviewed]
+        checks.append(Check(False, f"lenses never reviewed: {_names(absent)}") if absent
+                      else Check(True, f"every planned lens was reviewed: {_names(plan.lenses)}"))
+
+    if plan.tier in (2, 3):
+        families = sorted({r.reviewer.family for r in lens_rows})
+        found = f"{len(families)} model {'family' if len(families) == 1 else 'families'} among lens reviews" + (
+            f": {_names(families)}" if families else "")
+        checks.append(Check(len(families) >= 2, found if len(families) >= 2
+                            else f"{found}; tier {plan.tier} needs 2"))
+
+    if plan.decision_review:
+        phases = sorted({r.phase for r in lens_rows if r.phase is not None})
+        decided = {r.phase for r in decisions}
+        absent = [p for p in phases if p not in decided]
+        if absent:
+            checks.append(Check(False, f"no decision review for phase: {_names(absent)}"))
+        elif not decisions:
+            checks.append(Check(False, "no decision review recorded"))
+        else:
+            checks.append(Check(True, f"decision review recorded ({len(decisions)})"))
+
+    recorded = f"{len(rows)} marked {'review' if len(rows) == 1 else 'reviews'} recorded"
+    count = recorded if plan.planned is None else f"{recorded}, {plan.planned} planned in estimate.calls.reviews"
+    return Comparison(tuple(checks), count)
+
+
+HEADER = ("Seq", "Kind", "Lenses", "Model", "Family", "Tool", "Phase", "Findings", "Open")
+
+
+def _row(row: ReviewRow) -> tuple[str, ...]:
+    r = row.review
+    kind, lenses = ("lens", r.lenses) if isinstance(r, LensReview) else ("decision", ())
+
+    def opt(text: str | None) -> str:
+        return code_span(text) if text is not None else ""
+
+    def number(n: int | None) -> str:
+        return str(n) if n is not None else ""
+
+    return (str(row.seq), kind, opt(", ".join(lenses) if lenses else None), code_span(r.reviewer.model),
+            code_span(r.reviewer.family), code_span(r.reviewer.tool), opt(r.phase), number(r.findings),
+            number(r.open))
+
+
+def render_table(rows: Sequence[ReviewRow]) -> str:
+    """A Markdown table, built as `receipt.render_table` is: every piece of entry text sits in a
+    code span, and the other cells are fixed words and integers."""
+    lines = [HEADER, ("---",) * len(HEADER), *(_row(r) for r in rows)]
+    return "\n".join("| " + " | ".join(cells) + " |" for cells in lines)
+
+
+def render_comparison(comparison: Comparison) -> str:
+    lines = [f"- {'ok' if c.ok else 'missing'}: {c.text}" for c in comparison.checks]
+    return "\n".join([*lines, f"- count: {comparison.count}"])

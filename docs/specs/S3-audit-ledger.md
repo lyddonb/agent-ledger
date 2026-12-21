@@ -260,6 +260,7 @@ The base check covers every `ledger.jsonl` under `.audit/runs` and `.audit/INDEX
 | `ledger seal --actor ACTOR [--why WHY] RUN_ID` | close a run's chain and anchor it in INDEX.jsonl |
 | `ledger spend RUN_ID` | sum a run's spend entries against its charter budget |
 | `ledger receipts RUN_ID` | print a run's verification receipts as a Markdown table |
+| `ledger reviews RUN_ID` | print a run's marked reviews and compare them with its charter |
 | `ledger session add --run RUN_ID --actor ACTOR [--session ID] [--redact-pattern REGEX] FILE` | redact, compress and archive a transcript, then record it |
 | `ledger import-tsv --actor ACTOR --record-actor RECORD_ACTOR [--slug SLUG] [--date DATE] [--why WHY] [--redact-pattern REGEX] FILE` | convert a show-me-your-work decisions.tsv into a run |
 | `ledger scan [--base REF] [--redact-pattern REGEX]` | look for secrets anywhere in .audit |

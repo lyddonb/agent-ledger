@@ -21,6 +21,7 @@ from .entry import Actor, Entry, EntryError, EntryType, HumanActor, _actor_from_
 from .import_tsv import DEFAULT_SLUG, DEFAULT_WHY, import_tsv, source_path
 from .redact import PolicyError, Redactor, base_policy_patterns, policy_patterns
 from .receipt import latest_receipts, render_table
+from . import review
 from ._text import visible
 from .run import IMPORTED_KEY, append, find_root, init_run, repo_sink, run_id_for, seal_run, utc_now
 from ._git import GitError
@@ -44,6 +45,7 @@ COMMANDS: dict[str, tuple[str, str]] = {
     "seal": ("close a run's chain and anchor it in INDEX.jsonl", "docs/specs/S3-audit-ledger.md"),
     "spend": ("sum a run's spend entries against its charter budget", "docs/specs/S3-audit-ledger.md"),
     "receipts": ("print a run's verification receipts as a Markdown table", "docs/specs/S3-audit-ledger.md"),
+    "reviews": ("print a run's marked reviews and compare them with its charter", "docs/specs/S3-audit-ledger.md"),
     "session": ("archive a redacted session transcript", "docs/specs/S3-audit-ledger.md"),
     "charter": ("write, check, approve or render a run charter", "docs/specs/S1-run-charter.md"),
     "import-tsv": ("convert a show-me-your-work decisions.tsv into a run", "docs/specs/S3-audit-ledger.md"),
@@ -314,6 +316,62 @@ def _receipts(ns: argparse.Namespace) -> int:
     return _guard("receipts", ns, body)
 
 
+def _add_reviews_args(p: argparse.ArgumentParser) -> None:
+    p.description = ("Print the run's marked reviews as a Markdown table, then compare them with the review plan "
+                     "in its charter: planned lenses, two model families at tier 2 and 3, and a decision review. "
+                     "Exit 0 printed and nothing missing, 1 a planned review is missing or the run fails verify, "
+                     "2 unreadable.")
+    p.add_argument("run_id", metavar="RUN_ID", help="the run to print")
+    _add_root_arg(p)
+
+
+def _review_plan(sink: RepoSink, run_id: str) -> review.ReviewPlan | None:
+    """The review plan in the run's charter, or None when it has no charter or no `review` map.
+    Raises CharterError when the charter can't be read."""
+    path = sink.run_dir(run_id) / CHARTER_FILE
+    return review.ReviewPlan.from_charter(read_charter(path).fields) if path.is_file() else None
+
+
+def _reviews(ns: argparse.Namespace) -> int:
+    def body() -> int:
+        sink = _sink(ns)
+        found = review.collect_reviews(sink.read(ns.run_id).entries)
+        plan = _review_plan(sink, ns.run_id)
+        print(review.render_table(found.rows) if found.rows else f"{ns.run_id}: no marked reviews")
+        print()
+        missing = False
+        if plan is None:
+            print("no review plan to compare with: the run has no charter with a review map")
+        else:
+            comparison = review.compare(plan, found.rows)
+            print(review.render_comparison(comparison))
+            missing = bool(comparison.missing)
+        if found.invalid:
+            print(f"note: not counted, data.review breaks the rules: seq {', '.join(map(str, found.invalid))}",
+                  file=sys.stderr)
+        if found.unmarked:
+            print(f"note: not counted, no data.review: seq {', '.join(map(str, found.unmarked))}",
+                  file=sys.stderr)
+        return EXIT_FAILED if missing else EXIT_OK
+
+    try:
+        return _guard("reviews", ns, body)
+    except CharterError as e:
+        print(f"ledger reviews: {e}", file=sys.stderr)
+        return EXIT_ERROR
+
+
+def _unmet_review_plan(sink: RepoSink, run_id: str, entries: Sequence[Entry]) -> list[str]:
+    """What the charter's review plan still lacks, as `ledger reviews` finds it; empty when there is no plan."""
+    try:
+        plan = _review_plan(sink, run_id)
+    except CharterError:
+        return []
+    if plan is None:
+        return []
+    return [c.text for c in review.compare(plan, review.collect_reviews(entries).rows).missing]
+
+
 def _add_session_args(p: argparse.ArgumentParser) -> None:
     sub = p.add_subparsers(dest="session_command", metavar="ACTION", required=True)
     a = sub.add_parser("add", help="redact, compress and archive a transcript, then record it",
@@ -363,7 +421,9 @@ def _add_seal_args(p: argparse.ArgumentParser) -> None:
 def _seal(ns: argparse.Namespace) -> int:
     def body() -> int:
         root = _root(ns)
-        unrecorded = unrecorded_spend(repo_sink(root).read(ns.run_id).entries)
+        entries = repo_sink(root).read(ns.run_id).entries
+        unrecorded = unrecorded_spend(entries)
+        unmet = _unmet_review_plan(repo_sink(root), ns.run_id, entries)
         try:
             r = seal_run(repo_sink(root), root, ns.run_id, actor=ns.actor, why=ns.why)
         except GitError as e:
@@ -375,6 +435,9 @@ def _seal(ns: argparse.Namespace) -> int:
                 print(f"warning: no spend entry after the last verification (seq {unrecorded.seq}), so the "
                       f"sealed run is missing its final spend; record spend when each unit is verified "
                       f"(`ledger spend` checks it against the budget)", file=sys.stderr)
+            if unmet:
+                print(f"warning: the charter's review plan is not met ({'; '.join(unmet)}); "
+                      f"`ledger reviews` shows the comparison", file=sys.stderr)
         elif r.indexed:
             print(f"{ns.run_id} was already sealed (seq {r.entry.seq}); added its line to .audit/INDEX.jsonl")
         else:
@@ -617,6 +680,7 @@ HANDLERS: dict[str, tuple[Callable[[argparse.ArgumentParser], None], Callable[[a
     "verify": (_add_verify_args, _verify),
     "show": (_add_show_args, _show),
     "receipts": (_add_receipts_args, _receipts),
+    "reviews": (_add_reviews_args, _reviews),
     "session": (_add_session_args, _session),
     "seal": (_add_seal_args, _seal),
     "spend": (_add_spend_args, _spend),
