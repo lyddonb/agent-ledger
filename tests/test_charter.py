@@ -524,6 +524,23 @@ class ApprovalTest(unittest.TestCase):
             read_charter(self.path)
 
 
+def fill_placeholders(text):
+    """Fill every TODO a `ledger charter new` template leaves, with values that pass `charter check`."""
+    return (text.replace("TODO: the observable result that means the run is done", "it is done")
+            .replace("[TODO]", "[src/**]")
+            .replace("{usd: TODO, tokens: TODO, wall_clock: TODO, max_parallel_agents: TODO}",
+                     "{usd: 40, tokens: 6000000, wall_clock: 6h, max_parallel_agents: 4}")
+            .replace("{usd: TODO, tokens: TODO, wall_clock: TODO, calls: {rollouts: 0, reviews: TODO}}",
+                     "{usd: 25, tokens: 3500000, wall_clock: 3h, calls: {rollouts: 0, reviews: 4}}")
+            .replace("model: TODO", "model: sonnet").replace("model: [TODO]", "model: [opus]")
+            .replace("spec_level: TODO", "spec_level: property-tests")
+            .replace("TODO: why this rung fits the risk and what can be formalized", "retries need ordering proofs")
+            .replace('{TODO: "TODO: how each risky change is undone"}', '{migration: "expand then contract"}')
+            .replace("TODO: units in order, each verifiable on its own.", "Units.")
+            .replace("TODO: a short pre-mortem.", "Pre-mortem.")
+            .replace("TODO", "Text."))
+
+
 class CharterCliTest(unittest.TestCase):
     def setUp(self):
         self.root = Path(tempfile.mkdtemp())
@@ -580,19 +597,7 @@ class CharterCliTest(unittest.TestCase):
         problems = [line for line in out.splitlines() if line.startswith(".audit/")]
         self.assertFalse([p for p in problems if "lens" in p or "review" in p], "the panel is already complete")
         self.assertEqual([p for p in problems if "spec_why" in p], [p for p in problems if "spec_why still has a placeholder" in p])
-        filled = (text.replace("TODO: the observable result that means the run is done", "it is done")
-                  .replace("[TODO]", "[src/**]")
-                  .replace("{usd: TODO, tokens: TODO, wall_clock: TODO, max_parallel_agents: TODO}",
-                           "{usd: 40, tokens: 6000000, wall_clock: 6h, max_parallel_agents: 4}")
-                  .replace("{usd: TODO, tokens: TODO, wall_clock: TODO, calls: {rollouts: 0, reviews: TODO}}",
-                           "{usd: 25, tokens: 3500000, wall_clock: 3h, calls: {rollouts: 0, reviews: 4}}")
-                  .replace("model: TODO", "model: sonnet").replace("model: [TODO]", "model: [opus]")
-                  .replace("spec_level: TODO", "spec_level: property-tests")
-                  .replace("TODO: why this rung fits the risk and what can be formalized", "retries need ordering proofs")
-                  .replace('{TODO: "TODO: how each risky change is undone"}', '{migration: "expand then contract"}')
-                  .replace("TODO: units in order, each verifiable on its own.", "Units.")
-                  .replace("TODO: a short pre-mortem.", "Pre-mortem.")
-                  .replace("TODO", "Text."))
+        filled = fill_placeholders(text)
         path.write_text(filled)
         code, out, _ = self.cli("charter", "check", RUN)
         self.assertEqual(code, 0, out)
