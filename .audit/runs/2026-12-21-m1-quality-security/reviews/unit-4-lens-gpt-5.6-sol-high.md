@@ -37,3 +37,21 @@ The verification script’s `--typed-by-me` use is otherwise adequately bounded:
 Review basis: Test Behavior, Not Implementation and Prove It Works drove the mutation scenarios; Minimize Reader Load drove the helper review.
 
 **10 findings total.**
+
+## What was done with each (the orchestrator's record)
+
+| Finding | Result | Same as opus finding |
+|---|---|---|
+| 1 | fixed: change record, commit d8fdeea | 5 |
+| 2 | fixed: the test runs `ledger charter approve` | 1 |
+| 3 | fixed: the one-family case keeps the whole panel | 4 |
+| 4 | fixed: an unmarked review entry is in the gate run | none |
+| 5 | fixed: the quiet seal asserts empty stderr | none |
+| 6 | fixed: the drive's charter sets decision_review true | 2 |
+| 7 | fixed: the drive asserts the whole line | 3 |
+| 8 | fixed: placeholder order, in the test helper and the drive | none |
+| 9 | fixed for the gate test: a fake human approves | 8 |
+| 10 | fixed: the uppercase-family sentence | none |
+
+Six findings overlap, so the two reviewers found 15 distinct things: 12 fixed, 3 partly fixed or answered
+(opus 7, 9 and 11).
