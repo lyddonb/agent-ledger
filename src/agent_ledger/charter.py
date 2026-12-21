@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Any
 
 from .entry import EntryType, HumanActor, _check_run_id
+from ._text import visible
 from .review import LENSES
 from .sink import LedgerError, RepoSink
 
@@ -43,9 +44,8 @@ GATE_FIRES = {
 DEFAULT_GATES = tuple(GATE_FIRES)
 SPEC_LEVELS = ("types", "schemas", "property-tests", "model-check")
 SOC2_KEYS = ("approved_before_build", "tested", "independent_review", "recorded")
-# The lenses a tier's review panel must include. A charter may add more, from review.LENSES.
-PANELS = {2: ("correctness", "maintainer"),
-          3: ("correctness", "maintainer", "security", "operability", "compliance")}
+_TIER_2_PANEL = ("correctness", "maintainer")
+PANELS = {2: _TIER_2_PANEL, 3: _TIER_2_PANEL + ("security", "operability", "compliance")}
 TOP_KEYS = ("run_id", "title", "tier", "predicate", "scope", "budget", "estimate", "gates", "staffing",
             "review", "spec_level", "spec_why", "rollback", "soc2")
 NESTED_KEYS = {"budget": ("usd", "tokens", "wall_clock", "max_parallel_agents"),
@@ -438,8 +438,8 @@ def check_charter(c: Charter, run_id: str) -> list[Problem]:
         if _PLACEHOLDER_RE.search(text):
             out.append(Problem(n, "the body still has a placeholder (TODO, TBD, FIXME or XXX)"))
 
-    if "spec_why" in f and (not isinstance(f["spec_why"], str) or not f["spec_why"].strip()):
-        bad("spec_why", "spec_why must be a non-empty string saying why this spec rung fits the risk")
+    if "spec_why" in f and not _readable(f["spec_why"]):
+        bad("spec_why", "spec_why must be readable text saying why this spec rung fits the risk")
 
     out.extend(_check_budget(c))
     out.extend(_check_lenses(c, tier))
@@ -495,6 +495,10 @@ def _check_budget(c: Charter) -> list[Problem]:
     return out
 
 
+def _readable(value: Any) -> bool:
+    return isinstance(value, str) and visible(value) == value and any(ch.isalnum() for ch in value)
+
+
 def _check_lenses(c: Charter, tier: int | None) -> list[Problem]:
     """Lens names at every tier, and the tier's panel at tiers 2 and 3."""
     review = c.fields.get("review")
@@ -503,17 +507,19 @@ def _check_lenses(c: Charter, tier: int | None) -> list[Problem]:
     line = c.line("review")
     lenses = review.get("lenses")
     out = []
+    if "lenses" in review and not isinstance(lenses, list) and tier not in (2, 3):
+        out.append(Problem(line, "review.lenses must be a list of lens names; "
+                                 f"the lenses are {', '.join(LENSES)}"))
     if isinstance(lenses, list):
         seen: list[Any] = []
         for lens in lenses:
             if lens not in LENSES:
-                out.append(Problem(line, f"review.lenses has {lens!r}, which is not a lens; "
+                out.append(Problem(line, f"review.lenses has {json.dumps(lens, ensure_ascii=True)}, which is not a lens; "
                                          f"the lenses are {', '.join(LENSES)}"))
             elif lens in seen:
                 out.append(Problem(line, f"review.lenses lists {lens!r} more than once"))
             seen.append(lens)
-    have = lenses if isinstance(lenses, list) else []
-    missing = [lens for lens in PANELS.get(tier, ()) if lens not in have]
+    missing = [lens for lens in PANELS.get(tier, ()) if lens not in lenses] if lenses and isinstance(lenses, list) else []
     if missing:
         out.append(Problem(line, f"tier {tier} needs these lenses in review.lenses: {', '.join(missing)}"))
     return out
@@ -690,6 +696,7 @@ def new_charter(runs_dir: Path, run_id: str, *, title: str, tier: int) -> Path:
     critical = tier == 3
     review = ("review: {lenses: [" + ", ".join(PANELS[3]) + "], decision_review: true}" if critical
               else "review: {lenses: [" + ", ".join(PANELS[2]) + "], decision_review: false}")
+    review += "   # lenses: " + " | ".join(LENSES)
     spec_why = ('spec_why: "TODO: why this rung fits the risk and what can be formalized"\n' if critical else "")
     text = TEMPLATE.format(run_id=run_id, title=title, tier=tier, gates=", ".join(DEFAULT_GATES),
                            review=review, spec_why=spec_why)

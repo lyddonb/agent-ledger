@@ -13,7 +13,16 @@ from typing import Any, Mapping, Sequence
 from ._text import code_span, inline_span, visible
 from .entry import Entry, EntryError, EntryType
 
-LENSES = ("correctness", "security", "operability", "maintainer", "customer", "compliance", "cost")
+LENS_HUNTS = (
+    ("correctness", "Wrong behavior, missed cases, broken invariants"),
+    ("security", "Injection, auth gaps, secrets, unsafe defaults"),
+    ("operability", "What on-call sees: errors, logs, rollback, timeouts"),
+    ("maintainer", "What the next agent copying this code will get wrong"),
+    ("customer", "What a user notices: UX, latency, data shown"),
+    ("compliance", "Personal data, retention, audit gaps"),
+    ("cost", "Wasted work, hot paths, runaway spend"),
+)
+LENSES = tuple(name for name, _ in LENS_HUNTS)
 FAMILY_RE = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
 
 

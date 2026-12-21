@@ -152,7 +152,7 @@ A review records that one reviewer read one change and what came back. A marked 
 | Key | Required | Meaning |
 |---|---|---|
 | `review.kind` | yes | `lens` or `decision` |
-| `review.lenses` | with `lens`; refused with `decision` | A non-empty list with no duplicates. Each is one of `correctness`, `security`, `operability`, `maintainer`, `customer`, `compliance`, `cost` |
+| `review.lenses` | with `lens`; refused with `decision` | A non-empty list with no duplicates. Each is one of the lens names listed in S1 under Rigor tiers |
 | `review.model` | yes | The reviewer's model, as text |
 | `review.family` | yes | The model's family as a slug matching `[a-z0-9]+(-[a-z0-9]+)*`: `anthropic`, `openai`, `xai`. A slug lets a reader count families exactly |
 | `review.tool` | yes | The tool the reviewer ran in, as text |

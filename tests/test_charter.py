@@ -9,9 +9,10 @@ from pathlib import Path
 from helpers import T0  # noqa: F401  (puts src on the path)
 from test_cli import run_cli
 
-from agent_ledger.charter import (DEFAULT_GATES, CharterError, approval_status, approve_charter,
+from agent_ledger.charter import (PANELS, DEFAULT_GATES, CharterError, approval_status, approve_charter,
                                   check_charter, new_charter, parse_front_matter, read_charter)
 from agent_ledger.entry import AgentActor, EntryError, EntryType, HumanActor
+from agent_ledger.review import LENSES
 from agent_ledger.run import append, init_run, repo_sink
 from agent_ledger.sink import LedgerError
 
@@ -278,14 +279,15 @@ class CheckTest(unittest.TestCase):
         without = {k: v for k, v in TIER_3.items() if k != "spec_why"}
         self.assertTrue(any("tier 3 needs 'spec_why'" == p for p in self.check(charter_text(without))))
         self.assertEqual(self.check(charter_text()), [], "tier 2 passes without it")
-        for bad in ('""', '"   "', "5", "[a]", "true"):
+        for bad in ('""', '"   "', "5", "[a]", "true", '"\\u200b"', '"\\u0000"', '"\\u202e"', '"-- ..."',
+                    '"why\\u200b"'):
             for tier_front in ({}, TIER_3):
                 with self.subTest(value=bad, tier=tier_front.get("tier", "2")):
                     problems = self.check(charter_text(dict(tier_front, spec_why=bad)))
-                    self.assertTrue(any("spec_why must be a non-empty string" in p for p in problems), problems)
+                    self.assertTrue(any("spec_why must be readable text" in p for p in problems), problems)
         tier_1_keep = ("run_id", "title", "tier", "predicate", "scope", "gates", "spec_why")
         text = charter_text({"tier": "1", "spec_why": '""'}, sections=[], drop=[k for k in FRONT if k not in tier_1_keep])
-        self.assertTrue(any("spec_why must be" in p for p in self.check(text)))
+        self.assertTrue(any("spec_why must be readable text" in p for p in self.check(text)))
         placeholder = self.check(charter_text(dict(TIER_3, spec_why='"TODO: why"')))
         self.assertTrue(any("spec_why still has a placeholder" in p for p in placeholder), placeholder)
 
@@ -360,7 +362,36 @@ class CheckTest(unittest.TestCase):
 
     def test_tier_3_with_malformed_lenses_is_a_problem_not_a_crash(self):
         problems = self.check(charter_text(dict(TIER_3, review="{lenses: 5, decision_review: true}")))
-        self.assertTrue(any("tier 3 needs these lenses" in p for p in problems), problems)
+        self.assertEqual([p for p in problems if "lens" in p], ["review needs lenses (a non-empty list) and decision_review (true or false)"])
+
+    def test_lenses_that_are_not_a_list_are_reported_at_every_tier(self):
+        tier_1_keep = ("run_id", "title", "tier", "predicate", "scope", "gates", "review")
+        for value in ("secuirty", "5", "{a: b}"):
+            for tier in ("1", "2", "3"):
+                with self.subTest(value=value, tier=tier):
+                    front = dict(TIER_3 if tier == "3" else {}, tier=tier, review="{lenses: " + value + ", decision_review: true}")
+                    drop = [k for k in FRONT if k not in tier_1_keep] if tier == "1" else ()
+                    problems = self.check(charter_text(front, sections=[] if tier == "1" else SECTIONS, drop=drop))
+                    self.assertEqual(len([p for p in problems if "lens" in p]), 1, problems)
+
+    def test_missing_or_empty_lenses_at_tier_2_and_3_give_one_message(self):
+        for tier_front in ({}, TIER_3):
+            for review in ("{lenses: [], decision_review: true}", "{decision_review: true}"):
+                with self.subTest(tier=tier_front.get("tier", "2"), review=review):
+                    problems = self.check(charter_text(dict(tier_front, review=review)))
+                    self.assertEqual([p for p in problems if "lens" in p],
+                                     ["review needs lenses (a non-empty list) and decision_review (true or false)"])
+
+    def test_an_unknown_lens_is_printed_as_json_like_the_review_line(self):
+        for value, shown in (("null", "null"), ("{a: b}", '{"a": "b"}'), ("5", "5"), ('"caf\\u00e9"', '"caf\\u00e9"')):
+            with self.subTest(value=value):
+                problems = self.lens_problems({}, "correctness, maintainer, " + value)
+                self.assertTrue(any(f"review.lenses has {shown}, which is not a lens" in p for p in problems), problems)
+
+    def test_every_panel_name_is_a_lens_and_tier_3_contains_tier_2(self):
+        for tier, panel in PANELS.items():
+            self.assertTrue(set(panel) <= set(LENSES), (tier, panel))
+        self.assertTrue(set(PANELS[2]) < set(PANELS[3]))
 
     def test_placeholders_in_the_body_are_named(self):
         text = charter_text().replace("## Plan\n\nText.", "## Plan\n\nTBD after the spike.")
@@ -542,6 +573,7 @@ class CharterCliTest(unittest.TestCase):
         path = self.root / ".audit/runs" / RUN / "charter.md"
         text = path.read_text()
         self.assertIn("lenses: [" + PANEL_3 + "], decision_review: true", text)
+        self.assertIn("# lenses: " + " | ".join(LENSES), text, "the template lists the allowed lens names")
         self.assertIn('spec_why: "TODO: why this rung fits the risk and what can be formalized"', text)
         code, out, _ = self.cli("charter", "check", RUN)
         self.assertEqual(code, 1)
@@ -565,6 +597,7 @@ class CharterCliTest(unittest.TestCase):
         code, out, _ = self.cli("charter", "check", RUN)
         self.assertEqual(code, 0, out)
         self.assertIn('spec_why: "retries need ordering proofs"', out)
+        self.assertEqual(out.splitlines()[1], '  title: "Retries"', "check prints the title first")
 
     def test_new_tier_1_and_2_charters_write_no_spec_why(self):
         for tier in ("1", "2"):

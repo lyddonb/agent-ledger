@@ -597,7 +597,7 @@ def _charter(ns: argparse.Namespace) -> int:
         problems = check_charter(charter, ns.run_id)
         # What the tools will enforce, as they read it, so the approver reviews exactly that.
         print(f"charter {rel} sha256 {charter.sha256}")
-        for key in ("tier", "predicate", "scope", "budget", "estimate", "gates", "staffing", "review",
+        for key in ("title", "tier", "predicate", "scope", "budget", "estimate", "gates", "staffing", "review",
                     "spec_level", "spec_why", "rollback", "soc2"):
             if key in charter.fields:
                 print(f"  {key}: {json.dumps(charter.fields[key], ensure_ascii=True, separators=(', ', ': '))}")
