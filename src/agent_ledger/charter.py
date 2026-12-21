@@ -517,7 +517,7 @@ def _check_lenses(c: Charter, tier: int | None) -> list[Problem]:
                 out.append(Problem(line, f"review.lenses has {json.dumps(lens, ensure_ascii=True)}, which is not a lens; "
                                          f"the lenses are {', '.join(LENSES)}"))
             elif lens in seen:
-                out.append(Problem(line, f"review.lenses lists {lens!r} more than once"))
+                out.append(Problem(line, f"review.lenses lists {json.dumps(lens, ensure_ascii=True)} more than once"))
             seen.append(lens)
     missing = [lens for lens in PANELS.get(tier, ()) if lens not in lenses] if lenses and isinstance(lenses, list) else []
     if missing:

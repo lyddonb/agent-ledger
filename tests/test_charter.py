@@ -251,11 +251,11 @@ class CheckTest(unittest.TestCase):
                 self.assertEqual(len(found), 1, found)
                 self.assertEqual(found[0].line, charter.line("review"))
                 self.assertIn("compliance", found[0].message, "the allowed names are listed")
-        for name, front, lenses in (("tier 2", {}, "correctness, maintainer, correctness"),
-                                    ("tier 3", TIER_3, PANEL_3 + ", security")):
+        for name, front, lenses, twice in (("tier 2", {}, "correctness, maintainer, correctness", "correctness"),
+                                           ("tier 3", TIER_3, PANEL_3 + ", security", "security")):
             with self.subTest(name, case="repeat"):
                 problems = self.lens_problems(front, lenses)
-                self.assertTrue(any("more than once" in p for p in problems), problems)
+                self.assertTrue(any(f'lists "{twice}" more than once' in p for p in problems), problems)
 
     def test_each_missing_panel_lens_is_named(self):
         for lens in ("correctness", "maintainer"):
