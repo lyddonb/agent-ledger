@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Any, Mapping, Sequence
 
-from ._text import visible
+from ._text import code_span, visible
 from .entry import Entry, EntryError, EntryType
 from .index import COMMIT_RE
 
@@ -158,33 +158,20 @@ def latest_receipts(entries: Sequence[Entry]) -> LatestReceipts:
 HEADER = ("Criterion", "Verdict", "Probe", "Commit", "Evidence", "Entry")
 
 
-def _code(text: str) -> str:
-    """A Markdown code span that holds `text` and nothing else. Its fence is one backtick longer
-    than any run inside, and a pipe is written \\| so it can't end the table cell: a pipe after a
-    backslash is escaped in a table however many backslashes come before it."""
-    body = visible(text).replace("|", "\\|")
-    if not body.strip():
-        body = "(blank)"
-    longest = max((len(run) for run in re.findall(r"`+", body)), default=0)
-    fence = "`" * (longest + 1)
-    pad = " " if body.startswith("`") or body.endswith("`") else ""
-    return f"{fence}{pad}{body}{pad}{fence}"
-
-
 def _row(row: ReceiptRow) -> tuple[str, ...]:
     r = row.receipt
     verdict = r.verdict.value
     if r.not_run is not None:
-        verdict += f" (not run: {_code(r.not_run)})"
+        verdict += f" (not run: {code_span(r.not_run)})"
     if r.dirty:
         verdict += " (uncommitted changes)"
     if row.broken_later:
         # the newest record for this criterion can't be read, so this row may be out of date
         verdict += f" (a later receipt breaks the rules: seq {', '.join(map(str, row.broken_later))})"
-    probe = _code(r.probe) + (f" (exit {r.exit})" if r.exit is not None else "")
+    probe = code_span(r.probe) + (f" (exit {r.exit})" if r.exit is not None else "")
     entry = f"seq {row.seq}" + (f", {row.earlier} earlier" if row.earlier else "") + (", imported" if row.imported else "")
-    return (r.criterion, verdict, probe, _code(r.commit[:7]),
-            _code(row.evidence) if row.evidence is not None else "", entry)
+    return (r.criterion, verdict, probe, code_span(r.commit[:7]),
+            code_span(row.evidence) if row.evidence is not None else "", entry)
 
 
 def render_table(rows: Sequence[ReceiptRow]) -> str:
