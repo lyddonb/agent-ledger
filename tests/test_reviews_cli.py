@@ -1,5 +1,6 @@
 """`ledger reviews` (S3 "Review entries"): the table of a run's marked reviews, the comparison with its
 charter's review plan, the exit codes, and the warning `ledger seal` gives when the plan is not met."""
+import hashlib
 import json
 import random
 import re
@@ -30,6 +31,15 @@ def charter(run=RUN, tier=2, lenses="correctness, security", decision_review="fa
     }, drop=drop)
 
 
+def write_charter(sink, run, text, approve=True):
+    path = sink.run_dir(run) / "charter.md"
+    path.write_text(text)
+    if approve:
+        sha = hashlib.sha256(path.read_bytes()).hexdigest()
+        append(sink, run, actor=HumanActor("lyddonb", "lyddonb@github"), type=EntryType.APPROVAL,
+               summary="approved", why="w", data={"charter_sha256": sha, "self_typed": True})
+
+
 class ReviewsTestCase(unittest.TestCase):
     def setUp(self):
         self.root = Path(tempfile.mkdtemp())
@@ -37,8 +47,8 @@ class ReviewsTestCase(unittest.TestCase):
         self.sink = repo_sink(self.root)
         init_run(self.sink, RUN, actor=HumanActor("lyddonb", "lyddonb@github"), why="test")
 
-    def charter(self, text):
-        (self.sink.run_dir(RUN) / "charter.md").write_text(text)
+    def charter(self, text, approve=True):
+        write_charter(self.sink, RUN, text, approve)
 
     def add(self, review, type=EntryType.REVIEW):
         return append(self.sink, RUN, actor=AGENT, type=type, summary="review ran", why="w",
@@ -88,8 +98,11 @@ class TableTest(ReviewsTestCase):
         self.write_raw({"review": None})
         code, out, err = self.reviews()
         self.assertEqual(code, 0)
-        self.assertEqual(len(out.splitlines()[2:3]), 1)
-        self.assertNotIn("| 3 |", out)
+        self.assertEqual(out.splitlines()[:4], [
+            "| Seq | Kind | Lenses | Model | Family | Tool | Phase | Findings | Open |",
+            "| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+            "| 2 | lens | `correctness, security` | `claude-opus-4-7` | `anthropic` | `claude-code` |  |  |  |",
+            ""])
         self.assertEqual(err, "note: not counted, data.review breaks the rules: seq 3, 5\n"
                               "note: not counted, no data.review: seq 4\n")
 
@@ -173,6 +186,22 @@ class PlanTest(ReviewsTestCase):
         code, lines, _, _ = self.plan_lines()
         self.assertEqual(code, 0, lines)
 
+    def test_a_decision_review_with_no_phase_does_not_cover_a_named_phase(self):
+        self.charter(charter(decision_review="true"))
+        self.add(lens(lenses=["correctness"], phase="unit 1", **ANTHROPIC))
+        self.add(lens(lenses=["security"], **OPENAI))
+        self.add(decision(**OPENAI))
+        code, lines, _, _ = self.plan_lines()
+        self.assertEqual(code, 1)
+        self.assertIn("- missing: no decision review for phase: `unit 1`", lines)
+
+    def test_lens_reviews_with_no_phase_plus_one_phased_decision_review_pass(self):
+        self.charter(charter(decision_review="true"))
+        self.meet_a_tier_2_plan()
+        self.add(decision(phase="unit 1", **OPENAI))
+        code, lines, _, _ = self.plan_lines()
+        self.assertEqual(code, 0, lines)
+
     def test_decision_review_false_asks_for_none(self):
         self.charter(charter(decision_review="false"))
         self.meet_a_tier_2_plan()
@@ -204,8 +233,8 @@ class PlanTest(ReviewsTestCase):
         code, lines, _, err = self.plan_lines()
         self.assertEqual(code, 1)
         self.assertTrue(lines[1].startswith("- missing: 1 model family"), lines)
-        self.assertIn("seq 3", err)
         self.assertIn("seq 4", err)
+        self.assertIn("seq 5", err)
 
     def test_a_charter_with_no_review_map_has_no_plan(self):
         self.charter(charter(drop=("review",)))
@@ -224,7 +253,7 @@ class PlanTest(ReviewsTestCase):
         self.add(lens(lenses=["correctness"], **ANTHROPIC))
         code, lines, _, _ = self.plan_lines()
         self.assertEqual(code, 1)
-        self.assertEqual(lines[0], "- missing: lenses never reviewed: ``a`b\\|c``")
+        self.assertEqual(lines[0], "- missing: lenses never reviewed: ``a`b|c``")
 
 
 class FailureTest(ReviewsTestCase):
@@ -259,7 +288,7 @@ class SealWarningTest(unittest.TestCase):
 
     def seal(self, charter_file=None, *reviews):
         if charter_file is not None:
-            (self.repo.sink.run_dir(RUN_A) / "charter.md").write_text(charter_file)
+            write_charter(self.repo.sink, RUN_A, charter_file)
         for review in reviews:
             append(self.repo.sink, RUN_A, actor=AGENT, type=EntryType.REVIEW, summary="r", why="w",
                    data={"review": review})
@@ -277,10 +306,14 @@ class SealWarningTest(unittest.TestCase):
         self.assertIn("lenses never reviewed: `security`", warnings[0])
 
     def test_the_warning_names_what_reviews_prints(self):
-        self.seal(charter(RUN_A, lenses="correctness, security"), lens(lenses=["correctness"], **ANTHROPIC))
+        _, _, err = self.seal(charter(RUN_A, lenses="correctness, security"), lens(lenses=["correctness"], **ANTHROPIC))
         _, out, _ = run_cli("reviews", RUN_A, "--root", self.repo.root)
         missing = [l[len("- missing: "):] for l in out.splitlines() if l.startswith("- missing:")]
         self.assertEqual(len(missing), 2)
+        warnings = err.splitlines()
+        self.assertEqual(len(warnings), 2, err)
+        for text in missing:
+            self.assertIn(f"warning: {RUN_A}: review plan: {text}", warnings)
 
     def test_no_warning_when_the_plan_is_met(self):
         code, out, err = self.seal(charter(RUN_A, lenses="correctness"),
@@ -302,6 +335,217 @@ class SealWarningTest(unittest.TestCase):
         code, out, err = self.seal("no front matter\n")
         self.assertEqual(code, 0, err)
         self.assertIn("sealed", out)
+        self.assertEqual(err.count("\n"), 1, err)
+        self.assertRegex(err, r"^warning: the charter can't be read \(.*---.*\), so the review plan was not checked\n$")
+
+    def test_a_charter_that_is_a_directory_or_has_no_permission_still_seals_with_a_warning(self):
+        path = self.repo.sink.run_dir(RUN_A) / "charter.md"
+        path.mkdir()
+        (path / "x").write_text("x")
+        code, out, err = self.seal()
+        self.assertEqual(code, 0, err)
+        self.assertRegex(err, r"^warning: the charter can't be read \(.*\), so the review plan was not checked\n$")
+
+    def test_an_unreadable_file_still_seals_with_a_warning(self):
+        path = self.repo.sink.run_dir(RUN_A) / "charter.md"
+        path.write_text(charter(RUN_A))
+        self.repo.commit()
+        path.chmod(0)
+        self.addCleanup(path.chmod, 0o644)
+        code, out, err = run_cli("seal", RUN_A, "--actor", self.actor, "--root", self.repo.root)
+        self.assertEqual(code, 0, err)
+        self.assertIn("the charter can't be read (", err)
+        self.assertIn("so the review plan was not checked", err)
+
+    def test_each_missing_check_is_its_own_warning_line(self):
+        code, out, err = self.seal(charter(RUN_A, lenses="correctness, security"),
+                                   lens(lenses=["correctness"], **ANTHROPIC))
+        self.assertEqual(code, 0, err)
+        self.assertEqual(err.splitlines(), [
+            f"warning: {RUN_A}: review plan: lenses never reviewed: `security`",
+            f"warning: {RUN_A}: review plan: 1 model family among lens reviews: `anthropic`; tier 2 needs 2"])
+
+    def test_a_retry_that_only_indexes_the_seal_warns_again(self):
+        self.seal(charter(RUN_A, lenses="correctness, security"), lens(lenses=["correctness"], **ANTHROPIC))
+        index = self.repo.root / ".audit" / "INDEX.jsonl"
+        index.write_bytes(b"")
+        code, out, err = run_cli("seal", RUN_A, "--actor", self.actor, "--root", self.repo.root)
+        self.assertEqual(code, 0, err)
+        self.assertIn("added its line", out)
+        self.assertIn(f"warning: {RUN_A}: review plan: lenses never reviewed: `security`", err.splitlines())
+
+    def test_a_run_that_is_already_sealed_and_indexed_warns_again(self):
+        self.seal(charter(RUN_A, lenses="correctness, security"), lens(lenses=["correctness"], **ANTHROPIC))
+        code, out, err = run_cli("seal", RUN_A, "--actor", self.actor, "--root", self.repo.root)
+        self.assertEqual(code, 0, err)
+        self.assertIn("nothing to do", out)
+        self.assertIn(f"warning: {RUN_A}: review plan: lenses never reviewed: `security`", err.splitlines())
+
+    def test_a_charter_edited_after_approval_warns_at_the_seal(self):
+        write_charter(self.repo.sink, RUN_A, charter(RUN_A, lenses="correctness"))
+        (self.repo.sink.run_dir(RUN_A) / "charter.md").write_text(charter(RUN_A, lenses="correctness, cost"))
+        code, out, err = self.seal(None, lens(lenses=["correctness", "cost"], **ANTHROPIC),
+                                   lens(lenses=["correctness"], **OPENAI))
+        self.assertEqual(code, 0, err)
+        self.assertEqual(err.splitlines(), [
+            f"warning: {RUN_A}: review plan: the charter is not approved as it stands (edited since it was approved)"])
+
+
+class UnreadablePlanTest(ReviewsTestCase):
+    def plan(self, tier="2", review="{lenses: [correctness], decision_review: false}"):
+        self.charter(charter_text({"run_id": RUN, "tier": tier, "review": review}))
+        self.meet_a_tier_2_plan()
+        return self.plan_lines()
+
+    def test_a_value_the_reader_does_not_understand_is_a_failed_check_not_a_dropped_rule(self):
+        cases = [
+            ("tier", dict(tier='"2"'), "tier"),
+            ("tier 4", dict(tier="4"), "tier"),
+            ("decision_review", dict(review='{lenses: [correctness], decision_review: "true"}'), "review.decision_review"),
+            ("scalar lenses", dict(review="{lenses: correctness, decision_review: false}"), "review.lenses"),
+            ("mixed lenses", dict(review="{lenses: [1, correctness], decision_review: false}"), "review.lenses"),
+        ]
+        for label, kwargs, key in cases:
+            with self.subTest(label):
+                code, lines, _, err = self.plan(**kwargs)
+                self.assertEqual(code, 1, lines)
+                self.assertEqual(lines[0], f"- missing: the charter's review plan can't be read: {key}")
+
+    def test_a_planned_figure_that_is_not_an_integer_stays_absent(self):
+        self.charter(charter(reviews='"many"'))
+        self.meet_a_tier_2_plan()
+        code, lines, _, _ = self.plan_lines()
+        self.assertEqual((code, lines[-1]), (0, "- count: 2 marked reviews recorded"))
+
+    def test_a_lens_named_twice_is_named_once(self):
+        self.charter(charter(lenses="correctness, security, cost, cost, security"))
+        self.meet_a_tier_2_plan()
+        code, lines, _, _ = self.plan_lines()
+        self.assertEqual(code, 1)
+        self.assertEqual(lines[0], "- missing: lenses never reviewed: `cost`")
+
+
+class ApprovalTest(ReviewsTestCase):
+    def test_a_charter_weakened_after_approval_is_a_failed_check(self):
+        self.charter(charter(lenses="correctness, security, operability"))
+        self.add(lens(lenses=["correctness", "security", "operability"], **ANTHROPIC))
+        self.add(lens(lenses=["correctness"], **OPENAI))
+        self.assertEqual(self.reviews()[0], 0)
+        self.charter(charter(lenses="correctness"), approve=False)
+        self.charter(charter(lenses="correctness", decision_review="false"), approve=False)
+        code, lines, _, _ = self.plan_lines()
+        self.assertEqual(code, 1)
+        self.assertEqual(lines[0], "- missing: the charter is not approved as it stands (edited since it was approved)")
+
+    def test_a_charter_never_approved_is_a_failed_check_at_tier_2_and_3(self):
+        for tier in (2, 3):
+            with self.subTest(tier=tier):
+                self.charter(charter(tier=tier, lenses="correctness"), approve=False)
+                self.add(lens(lenses=["correctness"], **ANTHROPIC))
+                self.add(lens(lenses=["correctness"], **OPENAI))
+                code, lines, _, _ = self.plan_lines()
+                self.assertEqual(code, 1)
+                self.assertEqual(lines[0], "- missing: the charter is not approved as it stands (never approved)")
+
+    def test_tier_1_and_a_charter_with_no_review_map_need_no_approval(self):
+        self.charter(charter(tier=1, lenses="correctness"), approve=False)
+        self.add(lens(lenses=["correctness"], **ANTHROPIC))
+        self.assertEqual(self.plan_lines()[0], 0)
+        self.charter(charter(drop=("review",)), approve=False)
+        code, out, _ = self.reviews()
+        self.assertEqual(code, 0)
+        self.assertIn("no review plan to compare with", out)
+
+
+class CharterFileTest(ReviewsTestCase):
+    def test_a_dangling_symlink_named_charter_md_exits_2(self):
+        (self.sink.run_dir(RUN) / "charter.md").symlink_to(self.root / "nowhere.md")
+        code, out, err = self.reviews()
+        self.assertEqual((code, out), (2, ""))
+        self.assertIn("symlink", err)
+
+    def test_a_directory_named_charter_md_exits_2(self):
+        (self.sink.run_dir(RUN) / "charter.md").mkdir()
+        code, out, err = self.reviews()
+        self.assertEqual((code, out), (2, ""))
+        self.assertIn("ledger reviews:", err)
+
+
+class ImportedTest(ReviewsTestCase):
+    def test_an_imported_review_is_marked_in_the_seq_cell_and_still_counts(self):
+        self.charter(charter(tier=1, lenses="correctness"))
+        self.write_raw({"review": lens(lenses=["correctness"], **ANTHROPIC), "imported": {"from": "decisions.tsv"}})
+        code, out, err = self.reviews()
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("| 3, imported | lens |", out)
+        self.assertIn("- ok: every planned lens was reviewed: `correctness`", out)
+
+
+class AfterSealTest(unittest.TestCase):
+    def test_a_review_written_after_the_seal_is_not_counted_and_is_named(self):
+        repo = GitRepo(unittest.TestCase())
+        self.addCleanup(shutil.rmtree, repo.root)
+        repo.start(RUN_A)
+        write_charter(repo.sink, RUN_A, charter(RUN_A, tier=1, lenses="correctness, security"))
+        append(repo.sink, RUN_A, actor=AGENT, type=EntryType.REVIEW, summary="r", why="w",
+               data={"review": lens(lenses=["correctness"], **ANTHROPIC)})
+        repo.commit()
+        actor = json.dumps(AGENT.to_wire())
+        self.assertEqual(run_cli("seal", RUN_A, "--actor", actor, "--root", repo.root)[0], 0)
+        head = repo.sink.read(RUN_A).entries[-1].head
+        repo.sink.write(next_entry(head, now=T0, actor=AGENT, type=EntryType.REVIEW, summary="late", why="w",
+                                   data={"review": lens(lenses=["security"], **OPENAI)}))
+        code, out, err = run_cli("reviews", RUN_A, "--root", repo.root)
+        seqs = [e.seq for e in repo.sink.read(RUN_A).entries]
+        self.assertEqual(code, 1, (out, err))
+        self.assertIn("- missing: lenses never reviewed: `security`", out)
+        self.assertNotIn("gpt-5", out)
+        self.assertIn(f"note: not counted, entry after the seal: seq {seqs[-1]}", err)
+
+
+def decode_spans(text):
+    """The source texts of `text`, which is code spans joined by ', '."""
+    out, pos = [], 0
+    while True:
+        fence = re.compile(r"`+").match(text, pos)
+        close = next(c for c in re.finditer(r"`+", text[fence.end():]) if len(c.group()) == len(fence.group()))
+        body = text[fence.end():fence.end() + close.start()]
+        if len(body) > 1 and body[0] == body[-1] == " " and body.strip():
+            body = body[1:-1]
+        out.append("" if body == '""' else body.replace("\\u0020", " "))
+        pos = fence.end() + close.end()
+        if pos == len(text):
+            return out
+        assert text.startswith(", ", pos), text
+        pos += 2
+
+
+LENS_TEXT = ["a|b", "||", "`", "``x`", "x`", "`x", " lead", "trail ", "  both  ", "   ", "", "<b>", "@o",
+             "two words", "x | `y` | z", "| 9 | lens |"]
+PHASE_TEXT = ["a|b", "||", "`", "``x`", "x`", "`x", "<b>", "@o", "two words", "x | `y` | z", "| 9 | lens |", "a  b"]
+
+
+class HostileListLinesTest(ReviewsTestCase):
+    def test_each_list_line_is_one_item_and_its_spans_decode_to_the_source(self):
+        for seed in range(40):
+            rng = random.Random(seed)
+            with self.subTest(seed=seed):
+                self.setUp()
+                lenses = list(dict.fromkeys(rng.choice(LENS_TEXT) for _ in range(rng.randint(1, 4))))
+                phases = sorted({rng.choice(PHASE_TEXT) for _ in range(rng.randint(1, 3))})
+                quoted = ", ".join('"' + l + '"' for l in lenses)
+                self.charter(charter(lenses=quoted, decision_review="true"))
+                for phase in phases:
+                    self.add(lens(lenses=["correctness"], phase=phase, **ANTHROPIC))
+                code, out, err = self.reviews()
+                self.assertEqual(code, 1, err)
+                plan = out.split("\n\n", 1)[1].splitlines()
+                self.assertTrue(all(l.startswith("- ") for l in plan), plan)
+                never = next(l for l in plan if l.startswith("- missing: lenses never reviewed: "))
+                self.assertEqual(decode_spans(never[len("- missing: lenses never reviewed: "):]), lenses)
+                none = next(l for l in plan if l.startswith("- missing: no decision review for phase: "))
+                self.assertEqual(decode_spans(none[len("- missing: no decision review for phase: "):]), phases)
+                self.assertEqual(len(plan), 4, plan)
 
 
 SAFE = ["a|b", "||", "`", "``x`", "x`", "<script>alert(1)</script>", "@octocat", "back\\", "\\|", "\\\\|",

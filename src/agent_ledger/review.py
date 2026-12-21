@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Any, Mapping, Sequence
 
-from ._text import code_span, visible
+from ._text import code_span, inline_span, visible
 from .entry import Entry, EntryError, EntryType
 
 LENSES = ("correctness", "security", "operability", "maintainer", "customer", "compliance", "cost")
@@ -126,6 +126,7 @@ def parse_review(data: Mapping[str, Any]) -> LensReview | DecisionReview | None:
 class ReviewRow:
     review: LensReview | DecisionReview
     seq: int
+    imported: bool = False  # the entry carries data.imported: transcribed from an older record
 
 
 @dataclass(frozen=True)
@@ -150,7 +151,7 @@ def collect_reviews(entries: Sequence[Entry]) -> Collected:
         if review is None:
             unmarked.append(e.seq)
         else:
-            rows.append(ReviewRow(review, e.seq))
+            rows.append(ReviewRow(review, e.seq, "imported" in e.data))
     return Collected(tuple(rows), tuple(invalid), tuple(unmarked))
 
 
@@ -160,21 +161,34 @@ class ReviewPlan:
     tier: int | None
     decision_review: bool
     planned: int | None  # estimate.calls.reviews
+    unreadable: tuple[str, ...] = ()  # keys whose value the reader doesn't understand
 
     @classmethod
     def from_charter(cls, fields: Mapping[str, Any]) -> ReviewPlan | None:
-        """The plan in a charter's front matter, or None when it has no `review` map."""
+        """The plan in a charter's front matter, or None when it has no `review` map. A `tier`,
+        `review.lenses` or `review.decision_review` the reader doesn't understand is named in
+        `unreadable`, not dropped."""
         review = fields.get("review")
         if not isinstance(review, Mapping):
             return None
-        lenses = review.get("lenses")
+        unreadable: list[str] = []
         tier = fields.get("tier")
+        if type(tier) is not int or tier not in (1, 2, 3):
+            unreadable.append("tier")
+            tier = None
+        lenses = review.get("lenses", [])
+        if not isinstance(lenses, list) or not all(isinstance(l, str) for l in lenses):
+            unreadable.append("review.lenses")
+            lenses = []
+        decision_review = review.get("decision_review", False)
+        if type(decision_review) is not bool:
+            unreadable.append("review.decision_review")
+            decision_review = False
         estimate = fields.get("estimate")
         calls = estimate.get("calls") if isinstance(estimate, Mapping) else None
         planned = calls.get("reviews") if isinstance(calls, Mapping) else None
-        return cls(tuple(l for l in lenses if isinstance(l, str)) if isinstance(lenses, list) else (),
-                   tier if type(tier) is int else None, review.get("decision_review") is True,
-                   planned if type(planned) is int else None)
+        return cls(tuple(dict.fromkeys(lenses)), tier, decision_review,
+                   planned if type(planned) is int else None, tuple(unreadable))
 
 
 @dataclass(frozen=True)
@@ -194,14 +208,18 @@ class Comparison:
 
 
 def _names(items: Sequence[str]) -> str:
-    return ", ".join(code_span(i) for i in items)
+    return ", ".join(inline_span(i) for i in items)
 
 
-def compare(plan: ReviewPlan, rows: Sequence[ReviewRow]) -> Comparison:
-    """Each rule of the plan against the valid marked reviews. The count is information, not a rule."""
+def compare(plan: ReviewPlan, rows: Sequence[ReviewRow], unapproved: str | None = None) -> Comparison:
+    """Each rule of the plan against the valid marked reviews. The count is information, not a rule.
+    `unapproved` says in plain words why the charter is not approved as it stands; it is a rule only
+    at tier 2 and 3."""
     lens_rows = [r.review for r in rows if isinstance(r.review, LensReview)]
     decisions = [r.review for r in rows if isinstance(r.review, DecisionReview)]
-    checks: list[Check] = []
+    checks = [Check(False, f"the charter's review plan can't be read: {key}") for key in plan.unreadable]
+    if unapproved is not None and plan.tier in (2, 3):
+        checks.append(Check(False, f"the charter is not approved as it stands ({unapproved})"))
 
     if plan.lenses:
         reviewed = {lens for r in lens_rows for lens in r.lenses}
@@ -245,7 +263,7 @@ def _row(row: ReviewRow) -> tuple[str, ...]:
     def number(n: int | None) -> str:
         return str(n) if n is not None else ""
 
-    return (str(row.seq), kind, opt(", ".join(lenses) if lenses else None), code_span(r.reviewer.model),
+    return (str(row.seq) + (", imported" if row.imported else ""), kind, opt(", ".join(lenses) if lenses else None), code_span(r.reviewer.model),
             code_span(r.reviewer.family), code_span(r.reviewer.tool), opt(r.phase), number(r.findings),
             number(r.open))
 

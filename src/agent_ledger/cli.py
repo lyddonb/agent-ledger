@@ -8,14 +8,16 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
+from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 from typing import Callable, Mapping, Sequence
 
 from . import __version__
 from ._canon import CanonError, parse_value
-from .charter import (CHARTER_FILE, CharterError, approval_status, approve_charter, check_charter,
+from .charter import (CHARTER_FILE, Charter, CharterError, approval_status, approve_charter, check_charter,
                       new_charter, read_charter)
 from .entry import Actor, Entry, EntryError, EntryType, HumanActor, _actor_from_wire
 from .import_tsv import DEFAULT_SLUG, DEFAULT_WHY, import_tsv, source_path
@@ -325,51 +327,72 @@ def _add_reviews_args(p: argparse.ArgumentParser) -> None:
     _add_root_arg(p)
 
 
-def _review_plan(sink: RepoSink, run_id: str) -> review.ReviewPlan | None:
-    """The review plan in the run's charter, or None when it has no charter or no `review` map.
-    Raises CharterError when the charter can't be read."""
+@dataclass(frozen=True)
+class ReviewReport:
+    """A run's reviews read against its charter. `comparison` is None when there is no review plan
+    or `unreadable` holds why the charter can't be read; the two are never both set."""
+    collected: review.Collected
+    after_seal: tuple[int, ...]  # seqs of entries that follow the seal entry: not counted
+    comparison: review.Comparison | None = None
+    unreadable: str | None = None
+
+
+def _unapproved(sink: RepoSink, run_id: str, charter: Charter) -> str | None:
+    state = approval_status(sink, run_id, charter.sha256).state
+    return {"approved": None, "stale": "edited since it was approved"}.get(state, "never approved")
+
+
+def _review_report(sink: RepoSink, run_id: str, entries: Sequence[Entry]) -> ReviewReport:
+    seal = next((i for i, e in enumerate(entries) if e.type is EntryType.SEAL), len(entries))
+    collected = review.collect_reviews(entries[:seal])
+    after_seal = tuple(e.seq for e in entries[seal + 1:])
     path = sink.run_dir(run_id) / CHARTER_FILE
-    return review.ReviewPlan.from_charter(read_charter(path).fields) if path.is_file() else None
+    if not os.path.lexists(path):
+        return ReviewReport(collected, after_seal)
+    try:
+        charter = read_charter(path)
+    except (CharterError, OSError) as e:
+        return ReviewReport(collected, after_seal, unreadable=str(e))
+    plan = review.ReviewPlan.from_charter(charter.fields)
+    if plan is None:
+        return ReviewReport(collected, after_seal)
+    unapproved = _unapproved(sink, run_id, charter) if plan.tier in (2, 3) else None
+    return ReviewReport(collected, after_seal, review.compare(plan, collected.rows, unapproved))
 
 
 def _reviews(ns: argparse.Namespace) -> int:
     def body() -> int:
         sink = _sink(ns)
-        found = review.collect_reviews(sink.read(ns.run_id).entries)
-        plan = _review_plan(sink, ns.run_id)
+        report = _review_report(sink, ns.run_id, sink.read(ns.run_id).entries)
+        if report.unreadable is not None:
+            print(f"ledger reviews: {report.unreadable}", file=sys.stderr)
+            return EXIT_ERROR
+        found = report.collected
         print(review.render_table(found.rows) if found.rows else f"{ns.run_id}: no marked reviews")
         print()
-        missing = False
-        if plan is None:
+        if report.comparison is None:
             print("no review plan to compare with: the run has no charter with a review map")
         else:
-            comparison = review.compare(plan, found.rows)
-            print(review.render_comparison(comparison))
-            missing = bool(comparison.missing)
+            print(review.render_comparison(report.comparison))
         if found.invalid:
             print(f"note: not counted, data.review breaks the rules: seq {', '.join(map(str, found.invalid))}",
                   file=sys.stderr)
         if found.unmarked:
             print(f"note: not counted, no data.review: seq {', '.join(map(str, found.unmarked))}",
                   file=sys.stderr)
-        return EXIT_FAILED if missing else EXIT_OK
-
-    try:
-        return _guard("reviews", ns, body)
-    except CharterError as e:
-        print(f"ledger reviews: {e}", file=sys.stderr)
-        return EXIT_ERROR
+        if report.after_seal:
+            print(f"note: not counted, entry after the seal: seq {', '.join(map(str, report.after_seal))}",
+                  file=sys.stderr)
+        return EXIT_FAILED if report.comparison and report.comparison.missing else EXIT_OK
+    return _guard("reviews", ns, body)
 
 
-def _unmet_review_plan(sink: RepoSink, run_id: str, entries: Sequence[Entry]) -> list[str]:
-    """What the charter's review plan still lacks, as `ledger reviews` finds it; empty when there is no plan."""
-    try:
-        plan = _review_plan(sink, run_id)
-    except CharterError:
+def _review_warnings(report: ReviewReport, run_id: str) -> list[str]:
+    if report.unreadable is not None:
+        return [f"warning: the charter can't be read ({report.unreadable}), so the review plan was not checked"]
+    if report.comparison is None:
         return []
-    if plan is None:
-        return []
-    return [c.text for c in review.compare(plan, review.collect_reviews(entries).rows).missing]
+    return [f"warning: {run_id}: review plan: {c.text}" for c in report.comparison.missing]
 
 
 def _add_session_args(p: argparse.ArgumentParser) -> None:
@@ -421,11 +444,12 @@ def _add_seal_args(p: argparse.ArgumentParser) -> None:
 def _seal(ns: argparse.Namespace) -> int:
     def body() -> int:
         root = _root(ns)
-        entries = repo_sink(root).read(ns.run_id).entries
+        sink = repo_sink(root)
+        entries = sink.read(ns.run_id).entries
         unrecorded = unrecorded_spend(entries)
-        unmet = _unmet_review_plan(repo_sink(root), ns.run_id, entries)
+        warnings = _review_warnings(_review_report(sink, ns.run_id, entries), ns.run_id)
         try:
-            r = seal_run(repo_sink(root), root, ns.run_id, actor=ns.actor, why=ns.why)
+            r = seal_run(sink, root, ns.run_id, actor=ns.actor, why=ns.why)
         except GitError as e:
             raise LedgerError(str(e)) from None
         if r.new:
@@ -435,13 +459,12 @@ def _seal(ns: argparse.Namespace) -> int:
                 print(f"warning: no spend entry after the last verification (seq {unrecorded.seq}), so the "
                       f"sealed run is missing its final spend; record spend when each unit is verified "
                       f"(`ledger spend` checks it against the budget)", file=sys.stderr)
-            if unmet:
-                print(f"warning: the charter's review plan is not met ({'; '.join(unmet)}); "
-                      f"`ledger reviews` shows the comparison", file=sys.stderr)
         elif r.indexed:
             print(f"{ns.run_id} was already sealed (seq {r.entry.seq}); added its line to .audit/INDEX.jsonl")
         else:
             print(f"{ns.run_id} is already sealed (seq {r.entry.seq}) and indexed; nothing to do")
+        for warning in warnings:
+            print(warning, file=sys.stderr)
         return EXIT_OK
     return _guard("seal", ns, body)
 
