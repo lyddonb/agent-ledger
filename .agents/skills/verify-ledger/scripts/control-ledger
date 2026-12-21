@@ -558,12 +558,84 @@ def feature_seal(j: Journey) -> None:
     j.step("verify --base HEAD", ["verify", "--base", "HEAD"], exit=0)
 
 
+def _fill_charter(text: str) -> str:
+    return (text.replace("TODO: the observable result that means the run is done", "reviews are checked")
+            .replace("[TODO]", "[src/**]")
+            .replace("{usd: TODO, tokens: TODO, wall_clock: TODO, max_parallel_agents: TODO}",
+                     "{usd: 40, tokens: 6000000, wall_clock: 6h, max_parallel_agents: 4}")
+            .replace("{usd: TODO, tokens: TODO, wall_clock: TODO, calls: {rollouts: 0, reviews: TODO}}",
+                     "{usd: 25, tokens: 3500000, wall_clock: 3h, calls: {rollouts: 0, reviews: 3}}")
+            .replace("model: TODO", "model: sonnet").replace("model: [TODO]", "model: [opus]")
+            .replace("spec_level: TODO", "spec_level: property-tests")
+            .replace('{TODO: "TODO: how each risky change is undone"}', '{migration: "expand then contract"}')
+            .replace("TODO: units in order, each verifiable on its own.", "Units.")
+            .replace("TODO: a short pre-mortem.", "Pre-mortem.")
+            .replace("TODO", "Text."))
+
+
+def _review(kind: str, family: str, lenses: list[str] | None = None) -> dict[str, Any]:
+    review = {"kind": kind, "model": f"{family}-model", "family": family, "tool": f"{family}-tool"}
+    if lenses is not None:
+        review["lenses"] = lenses
+    return {"review": review}
+
+
+def _approved_tier_2_run(j: Journey, slug: str) -> str:
+    run = j.init(slug)
+    date = run[:10]
+    j.step(f"charter new {slug}", ["charter", "new", slug, "--date", date, "--title", "Reviews drive", "--tier", "2"],
+           exit=0)
+    charter = j.ws.audit / "runs" / run / "charter.md"
+    j.step(f"fill the {slug} charter", None, checks=lambda s: (
+        charter.write_text(_fill_charter(charter.read_text(encoding="utf-8")), encoding="utf-8"),
+        j.check(s, "no TODO left", "TODO" not in charter.read_text(encoding="utf-8"))))
+    sha: dict[str, str] = {}
+
+    def checked(s: Step) -> None:
+        m = re.search(r"sha256 ([0-9a-f]{12})", s.ran.stdout)
+        j.check(s, "prints the charter hash", m is not None, s.ran.stdout.strip())
+        if m:
+            sha["prefix"] = m.group(1)
+    j.step(f"charter check {slug}", ["charter", "check", run], exit=0, checks=checked)
+    j.step(f"charter approve {slug}", ["charter", "approve", run, "--actor", json.dumps(HUMAN), "--sha256",
+                                       sha["prefix"], "--typed-by-me"], exit=0)
+    return run
+
+
+def feature_reviews(j: Journey) -> None:
+    run = _approved_tier_2_run(j, "reviews")
+    j.append(run, "review", "Correctness review", data=_review("lens", "anthropic", ["correctness"]),
+             name="append lens review, family anthropic")
+    j.append(run, "review", "Maintainer review", data=_review("lens", "openai", ["maintainer"]),
+             name="append lens review, family openai")
+    j.append(run, "review", "Decision review", data=_review("decision", "openai"), name="append decision review")
+
+    def met(s: Step) -> None:
+        lines = s.ran.stdout.splitlines()
+        rules = [l for l in lines if l.startswith("- ") and not l.startswith("- count:")]
+        rows = [l for l in lines if l.startswith("| ") and not l.startswith(("| Seq", "| ---"))]
+        j.check(s, "three table rows", len(rows) == 3, str(len(rows)))
+        j.check(s, "at least one rule line, every one ok", bool(rules) and all(l.startswith("- ok:") for l in rules),
+                "\n".join(rules))
+    j.step("reviews meets the plan", ["reviews", run], exit=0, checks=met)
+
+    short = _approved_tier_2_run(j, "reviews-short")
+    j.append(short, "review", "Correctness review", data=_review("lens", "anthropic", ["correctness"]),
+             name="append lens review, family anthropic (short run)")
+    j.append(short, "review", "Maintainer review", data=_review("lens", "anthropic", ["maintainer"]),
+             name="append second lens review, same family (short run)")
+    j.step("reviews names the missing family", ["reviews", short], exit=1, checks=lambda s: (
+        j.check(s, "says tier 2 needs 2", "tier 2 needs 2" in s.ran.stdout, s.ran.stdout.strip()),
+        j.check(s, "names the family it has", "`anthropic`" in s.ran.stdout)))
+
+
 FEATURES: dict[str, tuple[Callable[[Journey], None], str]] = {
     "run-chain": (feature_run_chain, "init, append, show, verify; a hand edit is caught and appends refuse"),
     "redaction": (feature_redaction, "secrets are redacted on append; scan finds a planted one"),
     "session-archive": (feature_session_archive, "session add archives a redacted transcript and records both hashes"),
     "receipts": (feature_receipts, "verification receipts print as a Markdown table, latest per criterion"),
     "seal": (feature_seal, "seal anchors a committed run in INDEX.jsonl; verify counts it"),
+    "reviews": (feature_reviews, "reviews compares a run's lens and decision reviews with its charter's plan"),
 }
 
 
@@ -672,7 +744,7 @@ def build_parser() -> argparse.ArgumentParser:
         epilog="Typical run:\n"
                "  control-ledger launch                 # prints the workspace; export VERIFY_LEDGER_WS=<it>\n"
                "  control-ledger doctor                 # every line ok\n"
-               "  control-ledger drive all              # or one feature: run-chain, redaction, session-archive, receipts, seal\n"
+               "  control-ledger drive all              # or one feature: run-chain, redaction, session-archive, receipts, seal, reviews\n"
                "  control-ledger cleanup                # removes the workspace, keeps the evidence\n"
                "Exit codes: 0 pass, 1 a check failed, 2 the harness couldn't run (bad workspace, missing target).")
     sub = p.add_subparsers(dest="command", metavar="COMMAND", required=True)

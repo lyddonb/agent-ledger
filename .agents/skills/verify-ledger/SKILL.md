@@ -1,6 +1,6 @@
 ---
 name: verify-ledger
-description: Prove agent-ledger's `ledger` CLI works by driving the real command from an empty .audit/ in a throwaway git repo, and keep the evidence. Covers init, append, show, verify and tamper detection, redaction and scan, session archive, receipts, and seal. Use when verifying a change to agent-ledger, before saying a ledger feature works, or when verify-work asks for a live run.
+description: Prove agent-ledger's `ledger` CLI works by driving the real command from an empty .audit/ in a throwaway git repo, and keep the evidence. Covers init, append, show, verify and tamper detection, redaction and scan, session archive, receipts, seal, and reviews. Use when verifying a change to agent-ledger, before saying a ledger feature works, or when verify-work asks for a live run.
 ---
 
 # verify-ledger
@@ -24,7 +24,7 @@ Each line below works as its own shell call, so the sequence survives a tool tha
 <repo>/.agents/skills/verify-ledger/scripts/control-ledger doctor --ws <ws>
 #   every line "ok", last line "doctor: ready to drive", exit 0
 <repo>/.agents/skills/verify-ledger/scripts/control-ledger drive all --ws <ws>
-#   one PASS line per feature, last line "PASSED: 5/5 features; evidence in <evidence>", exit 0
+#   one PASS line per feature, last line "PASSED: 6/6 features; evidence in <evidence>", exit 0
 <repo>/.agents/skills/verify-ledger/scripts/control-ledger cleanup --ws <ws>
 #   "removed <ws>; evidence kept in <evidence>"
 ```
@@ -86,10 +86,11 @@ Options: `--target <checkout>` runs another agent-ledger checkout's code (use th
 | `session-archive` | [features/session-archive.md](features/session-archive.md) | `session add` archives a redacted transcript and records both hashes; adding it again is a no-op |
 | `receipts` | [features/receipts.md](features/receipts.md) | receipts print as a Markdown table, one row per criterion in natural order; a malformed one is refused |
 | `seal` | [features/seal.md](features/seal.md) | seal refuses an uncommitted ledger, anchors a committed one in `INDEX.jsonl`, and verify counts it |
+| `reviews` | [features/reviews.md](features/reviews.md) | `ledger reviews` compares a run's lens and decision reviews with its charter's plan: exit 0 when met, exit 1 and a named gap when a family is missing |
 
 For a command the map doesn't cover, use `control-ledger cli -- <ledger args>`, for example `$C cli -- show <run-id>` or `$C cli -- verify`. It runs that one command in the workspace, prints its output, exits with its code, and records it in `<evidence>/cli/NNN.json`. Run ids come from `init`'s output (`started <run-id>: ...`) or `$C doctor` (the `audit-dir` line).
 
-Not mapped yet: `charter new|check|approve`, `spend`, `import-tsv`, `verify --base` against a real base branch, and the `ledger-verify` Action. Drive them with `cli` and add a feature file when one becomes routine.
+Not mapped yet: `charter` beyond what `reviews` needs, `spend`, `import-tsv`, `verify --base` against a real base branch, and the `ledger-verify` Action. Drive them with `cli` and add a feature file when one becomes routine.
 
 ## Evidence
 

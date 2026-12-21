@@ -14,7 +14,7 @@ This folder is the maintained record of what a user can do with the `ledger` CLI
 - Run ledger commands through `control-ledger drive` or `control-ledger cli -- <args>`. Both run the checkout's `ci/run_ledger.py` with the workspace repo as the working directory.
 - Actors are fixed test identities. The agent is `verify-ledger@control-ledger#0000`, acting for `verify-ledger@github`.
 - Run ids come from `init`'s output, `started <yyyy-mm-dd>-<slug>: ...`. Never compute the date yourself, since a run can cross midnight UTC.
-- Each feature uses its own run (`chain`, `redaction`, `session`, `receipts`, `seal`), so features don't depend on one another. A feature runs once per workspace.
+- Each feature uses its own run (`chain`, `redaction`, `session`, `receipts`, `seal`, `reviews`), so features don't depend on one another. A feature runs once per workspace.
 - Fake secrets are assembled at run time from parts and never written into these files.
 
 ## Proof and skip reporting
@@ -48,5 +48,6 @@ Each feature file starts with an H1 title and one paragraph describing the user-
 - [Session archive](./session-archive.md): `session add` with a redacted, compressed transcript.
 - [Receipts](./receipts.md): verification receipts and the `receipts` table.
 - [Seal](./seal.md): `seal`, `INDEX.jsonl`, and verify's seal count.
+- [Reviews](./reviews.md): review entries and the `reviews` comparison with the charter's plan.
 
-Not mapped yet: `charter new|check|approve`, `spend`, `import-tsv`, and `verify --base` against a branch with real history.
+Not mapped yet: `charter` beyond what `reviews` needs, `spend`, `import-tsv`, and `verify --base` against a branch with real history.
