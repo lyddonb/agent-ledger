@@ -6,17 +6,19 @@ import random
 import shutil
 import tempfile
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
 
 import helpers  # noqa: F401  (puts src on the path)
 from test_cli import run_cli
 
-from agent_ledger.entry import AgentActor, EntryError, EntryType, HumanActor
+from agent_ledger.entry import AgentActor, EntryError, EntryType, HumanActor, next_entry
 from agent_ledger.redact import Redactor
 from agent_ledger.review import LENSES, DecisionReview, LensReview, Reviewer, parse_review
 from agent_ledger.run import append, init_run, repo_sink
 
 RUN = "2026-12-20-reviews"
+T0 = datetime(2026, 12, 20, tzinfo=timezone.utc)
 AGENT = AgentActor("beau-agent@claude-code#70d5", "lyddonb@github", "claude-code", "opus", "70d5ca84")
 
 
@@ -130,13 +132,32 @@ class RefusalTest(ReviewTestCase):
 
 
 class RedactionTest(ReviewTestCase):
-    def test_a_review_that_redaction_breaks_is_refused_and_the_error_says_redaction_did_it(self):
+    def test_a_review_that_redaction_changes_is_refused_and_the_error_says_redaction_did_it(self):
+        cases = {"family": r"anthropic", "model": r"claude-opus-4-7", "tool": r"claude-code",
+                 "phase": r"unit 1", "lenses": r"security"}
+        for key, pattern in cases.items():
+            with self.subTest(key=key):
+                before = self.count()
+                with self.assertRaises(EntryError) as caught:
+                    self.add({"review": lens(phase="unit 1")}, redactor=Redactor(extra=[pattern]))
+                self.assertIn("redaction changed the review", str(caught.exception))
+                self.assertEqual(self.count(), before, f"a review with a redacted {key} must not be written")
+
+    def test_redaction_outside_the_review_leaves_it_writable(self):
         before = self.count()
-        with self.assertRaises(EntryError) as caught:
-            self.add({"review": lens(family="anthropic")}, redactor=Redactor(extra=[r"anthropic"]))
-        self.assertIn("redaction changed the review", str(caught.exception))
-        self.assertIn("data.review.family", str(caught.exception))
-        self.assertEqual(self.count(), before)
+        append(self.sink, RUN, actor=AGENT, type=EntryType.REVIEW, summary="reviewed by sekrit-bot", why="w",
+               data={"review": lens()}, redactor=Redactor(extra=[r"sekrit-bot"]))
+        self.assertEqual(self.count(), before + 1)
+
+
+class OlderLedgerTest(ReviewTestCase):
+    def test_verify_and_show_accept_a_marked_review_that_breaks_the_rules(self):
+        head = self.sink.read(RUN).entries[-1].head
+        self.sink.write(next_entry(head, now=T0, actor=AGENT, type=EntryType.REVIEW, summary="old", why="w",
+                                   data={"review": {"kind": "plan"}}))
+        for command in (("verify", self.root / ".audit" / "runs" / RUN), ("show", RUN, "--root", self.root)):
+            code, out, err = run_cli(*command)
+            self.assertEqual(code, 0, f"{command[0]} must not apply the review rules: {out}{err}")
 
 
 class AcceptedTest(ReviewTestCase):
@@ -187,10 +208,9 @@ class ParseTest(unittest.TestCase):
             LensReview(Reviewer("claude-opus-4-7", "anthropic", "claude-code"),
                        ("correctness", "security"), "u1", 2, 0, False))
 
-    def test_a_decision_review_cannot_hold_lenses(self):
+    def test_a_decision_review_parses_to_its_fields(self):
         parsed = parse_review({"review": decision()})
         self.assertEqual(parsed, DecisionReview(Reviewer("gpt-5", "openai", "codex")))
-        self.assertFalse(hasattr(parsed, "lenses"))
 
 
 def well_formed(rng: random.Random) -> dict:
@@ -217,31 +237,37 @@ def well_formed(rng: random.Random) -> dict:
     return review
 
 
-def break_one_rule(rng: random.Random, review: dict) -> dict:
+def break_one_rule(rng: random.Random, review: dict) -> tuple[dict, str]:
+    """A copy of the review with one rule broken, and the key the refusal must name."""
     broken = copy.deepcopy(review)
-    is_lens = broken["kind"] == "lens"
+    hostile = ["", " ", "x ", " x", "a\nb", "\u200b", "gpt-5\u202e5-tpg", None, 5, ["t"]]
     mutations = [
-        lambda: broken.pop(rng.choice(["kind", "model", "family", "tool"])),
-        lambda: broken.update(kind=rng.choice(["Lens", "plan", "", None, 3])),
-        lambda: broken.update(model=rng.choice(["", None, 5])),
-        lambda: broken.update(tool=rng.choice(["", None, ["t"]])),
-        lambda: broken.update(family=rng.choice(["Anthropic", "a b", "a--b", "-a", "a-", "a_b", "", None, 4])),
-        lambda: broken.update(phase=rng.choice(["", None, 2])),
-        lambda: broken.update(findings=rng.choice([-1, 1.5, "1", True, None])),
-        lambda: broken.update(open=rng.choice([-1, 0.5, "1", False, None])),
-        lambda: broken.update(independent=rng.choice(["yes", 1, 0, None])),
-        lambda: broken.update(findings=1, open=2),
+        ("kind", lambda: broken.update(kind=rng.choice(["Lens", "plan", "", None, 3]))),
+        ("kind", lambda: broken.pop("kind")),
+        ("model", lambda: broken.pop("model")),
+        ("family", lambda: broken.pop("family")),
+        ("tool", lambda: broken.pop("tool")),
+        ("model", lambda: broken.update(model=rng.choice(hostile))),
+        ("tool", lambda: broken.update(tool=rng.choice(hostile))),
+        ("phase", lambda: broken.update(phase=rng.choice(hostile))),
+        ("family", lambda: broken.update(family=rng.choice(
+            ["Anthropic", "a b", "a--b", "-a", "a-", "a_b", "", "openai\n", "op\u00e9nai", None, 4]))),
+        ("findings", lambda: broken.update(findings=rng.choice([-1, 1.5, "1", True, None]))),
+        ("open", lambda: broken.update(open=rng.choice([-1, 0.5, "1", False, None]))),
+        ("independent", lambda: broken.update(independent=rng.choice(["yes", 1, 0, None]))),
+        ("open", lambda: broken.update(findings=1, open=2)),
     ]
-    if is_lens:
+    if broken["kind"] == "lens":
         mutations += [
-            lambda: broken.pop("lenses"),
-            lambda: broken.update(lenses=rng.choice([[], "security", None, ["speed"], [3], ["cost", "cost"]])),
-            lambda: broken.update(lenses=[*broken["lenses"], broken["lenses"][0]]),
+            ("lenses", lambda: broken.pop("lenses")),
+            ("lenses", lambda: broken.update(
+                lenses=rng.choice([[], "security", None, ["speed"], [3], ["cost", "cost"], ["Security"]]))),
         ]
     else:
-        mutations.append(lambda: broken.update(lenses=rng.choice([[], ["security"]])))
-    rng.choice(mutations)()
-    return broken
+        mutations.append(("lenses", lambda: broken.update(lenses=rng.choice([[], ["security"]]))))
+    key, mutate = rng.choice(mutations)
+    mutate()
+    return broken, key
 
 
 class PropertyTest(unittest.TestCase):
@@ -262,14 +288,13 @@ class PropertyTest(unittest.TestCase):
             else:
                 self.assertIsInstance(parsed, DecisionReview)
 
-            broken = break_one_rule(rng, review)
-            if broken == review:
-                continue
+            broken, key = break_one_rule(rng, review)
             with self.subTest(case=case, broken=broken):
                 with self.assertRaises(EntryError) as caught:
                     parse_review({"review": broken})
                 self.assertEqual(caught.exception.kind, "schema")
-                self.assertIn("data.review", str(caught.exception))
+                self.assertIn(f"data.review.{key}", str(caught.exception),
+                              "the refusal must name the key whose rule was broken")
 
 
 if __name__ == "__main__":

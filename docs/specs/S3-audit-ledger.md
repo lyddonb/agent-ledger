@@ -147,25 +147,25 @@ Then commit `.audit/runs/<run>/ledger.jsonl` with the work, as any ledger change
 
 ### Review entries
 
-A review records that one reviewer read one change and what came back. A marked review is a `review` entry whose `data` has a `review` object. A `review` entry with no `review` key is unchanged by this section, and any other entry type may carry a `review` key untouched. One entry is one reviewer's one pass: a reviewer covering three lenses writes one entry with three lenses.
+A review records that one reviewer read one change and what came back. A marked review is a `review` entry whose `data` has a `review` key. The key marks it, and its value must be an object: `"review": null` is refused, not read as unmarked. A `review` entry with no `review` key is unchanged by this section, and any other entry type may carry a `review` key untouched. One entry is one reviewer's one pass: a reviewer covering three lenses writes one entry with three lenses.
 
 | Key | Required | Meaning |
 |---|---|---|
 | `review.kind` | yes | `lens` or `decision` |
 | `review.lenses` | with `lens`; refused with `decision` | A non-empty list with no duplicates. Each is one of `correctness`, `security`, `operability`, `maintainer`, `customer`, `compliance`, `cost` |
-| `review.model` | yes | The reviewer's model, a non-empty string |
+| `review.model` | yes | The reviewer's model, as text |
 | `review.family` | yes | The model's family as a slug matching `[a-z0-9]+(-[a-z0-9]+)*`: `anthropic`, `openai`, `xai`. A slug lets a reader count families exactly |
-| `review.tool` | yes | The tool the reviewer ran in, a non-empty string |
-| `review.phase` | no | The unit or phase reviewed, a non-empty string |
+| `review.tool` | yes | The tool the reviewer ran in, as text |
+| `review.phase` | no | The unit or phase reviewed, as text. Readers compare it exactly, so write one phase the same way every time |
 | `review.findings` | no | How many findings the review raised, an integer of 0 or more |
 | `review.open` | no | How many are still open, an integer of 0 or more. With `findings` present it is at most `findings` |
 | `review.independent` | no | `true` or `false`: the reviewer's claim that it reviewed independently of the author |
 
-`findings` and `open` are not booleans: `true` is refused. Other keys are allowed in `review`.
+Text here is non-empty, has no space at either end, and has no invisible, control or bidi character, so a model name can't be blank or display as another. `findings` and `open` are not booleans: `true` is refused. Other keys are allowed in `review`.
 
 A lens review reads the diff through one or more lenses. A decision review reads the ledger, not the diff, and checks each decision against its evidence. It has no lenses.
 
-`ledger append` refuses a marked review that breaks these rules; `verify` doesn't check them, because like spend entries, receipts and flags they are a convention inside `data`, not part of format v1. There is no format bump. The rules are checked again after redaction. When a redaction pattern matches a value the review needs, such as the family, the entry is refused and the error says redaction changed it.
+`ledger append` refuses a marked review that breaks these rules; `verify` doesn't check them, because like spend entries, receipts and flags they are a convention inside `data`, not part of format v1. There is no format bump. A marked review is written exactly as given or not at all. When a redaction pattern matches anything inside `review`, the entry is refused and the error says redaction changed it: a redacted model or tool would still be text, and the entry would no longer name its reviewer. An entry that `verify` or `show` reads is never held to these rules, so one written by hand or by an older version still verifies.
 
 ```bash
 ledger append --run "$run" --actor "$ACTOR" --type review \
@@ -392,4 +392,4 @@ The run is then an ordinary open run: commit it, and `ledger seal` it when nothi
 - [x] Two subagents appending at once produce one valid chain. Proof: `test_sink.ConcurrentAppendTest.test_two_processes_appending_at_once_make_one_chain`.
 - [x] A sealed run's `INDEX.jsonl` entry names a commit that exists on `main`; it needs merge commits (see "Seals and INDEX.jsonl"). Proof: `test_seal.SealTest.test_a_merge_commit_keeps_the_seal_commit`, `test_seal.SealTest.test_a_squash_merge_loses_the_seal_commit_and_verify_says_why`.
 - [ ] Swapping the repo sink for a test sink needs only a policy change. No test yet: the sink is chosen in code, and policy-selected sinks are not built.
-- [x] `ledger append` refuses a marked `review` entry that breaks the review rules, before and after redaction, and writes one that follows them. Proof: `test_review.RefusalTest.test_the_family_is_a_slug`, `test_review.RefusalTest.test_a_refusal_reaches_the_command_line_as_exit_2`, `test_review.RedactionTest.test_a_review_that_redaction_breaks_is_refused_and_the_error_says_redaction_did_it`, `test_review.PropertyTest.test_well_formed_reviews_parse_and_one_broken_rule_is_refused`.
+- [x] `ledger append` refuses a marked `review` entry that breaks the review rules, before and after redaction, and writes one that follows them. Proof: `test_review.RefusalTest.test_the_family_is_a_slug`, `test_review.RefusalTest.test_a_refusal_reaches_the_command_line_as_exit_2`, `test_review.RedactionTest.test_a_review_that_redaction_changes_is_refused_and_the_error_says_redaction_did_it`, `test_review.PropertyTest.test_well_formed_reviews_parse_and_one_broken_rule_is_refused`.

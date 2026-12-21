@@ -1,6 +1,7 @@
 """Reviews: a `review` entry that records one reviewer's one pass, by lens or as a decision review
-(S3 "Review entries"). `parse_review` holds every rule, so `ledger append` and any command that
-reads reviews can't disagree about what a valid review is."""
+(S3 "Review entries"). `parse_review` holds every rule for `data.review`, so `ledger append` and any
+command that reads reviews can't disagree about what a valid review is. Only a `review` entry is a
+review: the caller checks the entry's type, as `run.check_review` does."""
 from __future__ import annotations
 
 import re
@@ -8,6 +9,7 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Any, Mapping
 
+from ._text import visible
 from .entry import EntryError
 
 LENSES = ("correctness", "security", "operability", "maintainer", "customer", "compliance", "cost")
@@ -53,8 +55,9 @@ def _text(obj: Mapping[str, Any], key: str) -> str:
     if key not in obj:
         raise _refuse(f"data.review.{key} is required")
     value = obj[key]
-    if not isinstance(value, str) or not value:
-        raise _refuse(f"data.review.{key} must be a non-empty string")
+    if not isinstance(value, str) or not value or value != value.strip() or visible(value) != value:
+        raise _refuse(f"data.review.{key} must be non-empty text with no space at either end and no "
+                      f"invisible, control or bidi character")
     return value
 
 
