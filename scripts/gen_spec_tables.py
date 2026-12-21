@@ -15,6 +15,7 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from agent_ledger import charter, cli  # noqa: E402
 from agent_ledger.entry import HUMAN_ONLY_TYPES, EntryType  # noqa: E402
+from agent_ledger.review import LENSES  # noqa: E402
 from agent_ledger.verify import Kind  # noqa: E402
 
 SPECS = ROOT / "docs" / "specs"
@@ -90,6 +91,13 @@ def charter_fields() -> str:
     return "\n".join(out)
 
 
+def lens_panels() -> str:
+    names = ", ".join(f"`{lens}`" for lens in LENSES)
+    out = [f"The lens names are {names}.", "", "| Tier | Lenses `review.lenses` must include |", "|---|---|"]
+    out += [f"| {tier} | {', '.join(f'`{lens}`' for lens in panel)} |" for tier, panel in charter.PANELS.items()]
+    return "\n".join(out)
+
+
 GENERATORS = {
     "cli-commands": commands,
     "charter-commands": charter_commands,
@@ -97,6 +105,7 @@ GENERATORS = {
     "problem-kinds": problem_kinds,
     "default-gates": gates_table,
     "charter-fields": charter_fields,
+    "lens-panels": lens_panels,
 }
 
 

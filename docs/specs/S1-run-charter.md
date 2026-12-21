@@ -80,7 +80,7 @@ The front matter holds exactly these keys; the body sections follow in order.
 Body sections, in order: Goal, Scope and non-scope, Plan, Gates and rollback, Staffing and why, Guardrails, Security notes, Review plan, Budget and estimate, Risks.
 <!-- END GENERATED: charter-fields -->
 
-**What `check` requires.** Every tier: `run_id` (equal to the folder), `title`, `tier` (1 to 3), `predicate`, a non-empty `scope`, and `gates` holding every default gate from S2 (a charter adds gates, never removes one). Tier 2 and 3 add `budget` (positive `usd`, `tokens`, `max_parallel_agents`, and a `wall_clock` like `90m`, `8h` or `2d`), `estimate` (with `calls`, and no figure over the budget), `staffing` (each with role, tool, model and a positive count), `review` (`lenses` and `decision_review`), `spec_level`, `rollback`, `soc2` (all its keys), and the body sections in order. Tier 3 adds `security` in `review.lenses` and `decision_review: true`. At every tier: no unknown field at the top level or in `budget`, `estimate`, `review` or `soc2` (a field nothing enforces would mislead a reviewer); `budget` and `estimate` are checked whenever present; `estimate.calls` counts are whole numbers; `scope` holds paths or `repo: [paths]` items; a `soc2` value other than `true` needs a `## SOC 2 gaps` section; no placeholder (`TODO`, `TBD`, `FIXME`, `XXX`, any case) in a key, value or the body.
+**What `check` requires.** Every tier: `run_id` (equal to the folder), `title`, `tier` (1 to 3), `predicate`, a non-empty `scope`, and `gates` holding every default gate from S2 (a charter adds gates, never removes one). Tier 2 and 3 add `budget` (positive `usd`, `tokens`, `max_parallel_agents`, and a `wall_clock` like `90m`, `8h` or `2d`), `estimate` (with `calls`, and no figure over the budget), `staffing` (each with role, tool, model and a positive count), `review` (`lenses` and `decision_review`), `spec_level`, `rollback`, `soc2` (all its keys), and the body sections in order. Tier 3 adds `decision_review: true` and `spec_why`. Three rules cover the review panel and the spec rung. Every lens in `review.lenses` must be one of the seven lens names below, and none may repeat, at any tier. The tier sets the minimum panel: tier 2 needs `correctness` and `maintainer`, and tier 3 needs those two plus `security`, `operability` and `compliance`. A charter may add lenses. A tier 3 charter needs `spec_why`, the reason for its `spec_level`; at any tier a `spec_why` that is present must be a non-empty string. At every tier: no unknown field at the top level or in `budget`, `estimate`, `review` or `soc2` (a field nothing enforces would mislead a reviewer); `budget` and `estimate` are checked whenever present; `estimate.calls` counts are whole numbers; `scope` holds paths or `repo: [paths]` items; a `soc2` value other than `true` needs a `## SOC 2 gaps` section; no placeholder (`TODO`, `TBD`, `FIXME`, `XXX`, any case) in a key, value or the body.
 
 **Approval state.** The ledger is the source of truth: the charter is approved when the latest approval entry names its exact sha256, stale when that approval names an earlier version (the charter was edited, so it is back to draft), and draft otherwise. Only a human entry counts. Approvals written before these commands carry the hash only in evidence, as exactly `charter.md sha256 <hex>` or `charter.md sha256 <hex>, as committed in <commit>`; `check` reads that form too.
 
@@ -104,8 +104,29 @@ A run moves through fixed states, and every move is a ledger entry (S3):
 | Tier | When | What runs |
 |---|---|---|
 | 1. Routine | Reversible, small blast radius | Playbook, verify-work, one reviewer. No charter needed unless unattended |
-| 2. Significant | Several PRs, shared code, user-facing changes | Charter, ledger, interrogate with two model families, live verification lanes |
-| 3. Critical | One-way doors, money, permissions, customer data, migrations | Tier 2 plus architect with arena, a security lens, decision review, formal or property specs where feasible, a human review per PR |
+| 2. Significant | Several PRs, shared code, user-facing changes | Charter, ledger, interrogate with two model families and the correctness and maintainer lenses, live verification lanes |
+| 3. Critical | One-way doors, money, permissions, customer data, migrations | Tier 2 plus architect with arena, the security, operability and compliance lenses, decision review, formal or property specs where feasible, a human review per PR |
+
+The lens names are the ones a marked review may carry (S3 "Review entries"), so a charter can never plan a lens that no review can record. The tier decides the minimum panel and a charter may add lenses.
+
+<!-- GENERATED: lens-panels (scripts/gen_spec_tables.py) -->
+The lens names are `correctness`, `security`, `operability`, `maintainer`, `customer`, `compliance`, `cost`.
+
+| Tier | Lenses `review.lenses` must include |
+|---|---|
+| 2 | `correctness`, `maintainer` |
+| 3 | `correctness`, `maintainer`, `security`, `operability`, `compliance` |
+<!-- END GENERATED: lens-panels -->
+
+| Lens | What it hunts for |
+|---|---|
+| `correctness` | Wrong behavior, missed cases, broken invariants |
+| `security` | Injection, auth gaps, secrets, unsafe defaults |
+| `operability` | What on-call sees: errors, logs, rollback, timeouts |
+| `maintainer` | What the next agent copying this code will get wrong |
+| `customer` | What a user notices: UX, latency, data shown |
+| `compliance` | Personal data, retention, audit gaps |
+| `cost` | Wasted work, hot paths, runaway spend |
 
 ## Budget
 
@@ -123,6 +144,8 @@ A run moves through fixed states, and every move is a ledger entry (S3):
 
 - [ ] beau-mode routes a multi-PR or unattended task to the Large work item playbook. No test yet: the playbook is agent-kit prose with no check.
 - [x] `ledger charter check` rejects a charter missing any required field for its tier. Proof: `test_charter.CheckTest.test_each_required_field_is_named_when_missing`, `test_charter.CheckTest.test_tier_1_needs_only_the_basics`.
+- [x] `ledger charter check` rejects a lens it does not know and a charter missing a lens its tier requires. Proof: `test_charter.CheckTest.test_an_unknown_or_repeated_lens_is_named_with_the_review_line_at_every_tier`, `test_charter.CheckTest.test_each_missing_panel_lens_is_named`.
+- [x] A tier 3 charter without a spec rung or its reason fails `ledger charter check`. Proof: `test_charter.CheckTest.test_spec_why_is_required_at_tier_3_and_checked_wherever_it_appears`, `test_charter.CheckTest.test_tier_3_needs_the_full_panel_a_spec_why_and_decision_review`.
 - [x] Approving writes a ledger entry with the approver and the charter hash; editing afterward forces re-approval. Proof: `test_charter.ApprovalTest.test_approve_records_the_hash_and_editing_returns_it_to_draft`.
 - [ ] A test run reaches a gate, stops only that thread, and resumes after an approval entry. No test yet: gate stops are agent behavior, and only the `gate` and `gate-answer` entry types are built.
 - [ ] Close reports planned versus recorded calls and spend. No test yet: the reviews half is `ledger reviews` (S3) and the spend half is `ledger spend`, but one command comparing all planned calls with recorded ones is not built.
