@@ -11,6 +11,7 @@ from . import _git
 from .index import COMMIT_RE, INDEX_FILE
 from .receipt import parse_receipt
 from .redact import Redactor, Unconfirmed
+from .review import parse_review
 from .entry import (HUMAN_ONLY_TYPES, TS_FORMAT, TS_RE, Actor, ChainHead, Entry, EntryError, EntryType,
                     HumanActor, next_entry)
 from .sink import LedgerError, RepoSink, StaleHead
@@ -114,6 +115,13 @@ def check_receipt(entry_type: EntryType, data: Mapping[str, Any] | None) -> None
         parse_receipt(data or {})
 
 
+def check_review(entry_type: EntryType, data: Mapping[str, Any] | None) -> None:
+    """S3 "Review entries": a review entry's data.review, when present, follows the review
+    rules. An entry with no review is unchanged."""
+    if entry_type is EntryType.REVIEW:
+        parse_review(data or {})
+
+
 FLAG_KIND = "flag"
 FLAG_TEXT_KEYS = ("target", "did_instead", "suggested_fix")
 
@@ -186,6 +194,7 @@ def prepare(redactor: Redactor, *, actor: Actor, type: EntryType, summary: str, 
     fields, counts = redact_fields(redactor, {
         "summary": summary, "why": why, "evidence": list(evidence), "data": dict(data or {})})
     check_receipt(type, data)  # the caller's own mistake, reported before redaction can change the text
+    check_review(type, data)
     clean = fields["data"]
     check_imported(clean)
     check_spend(type, clean)
@@ -195,6 +204,11 @@ def prepare(redactor: Redactor, *, actor: Actor, type: EntryType, summary: str, 
     except EntryError as e:
         raise EntryError("schema", f"redaction changed the receipt, so it no longer follows the rules ({e}); "
                                    f"a redaction pattern matches a value the receipt needs") from None
+    try:
+        check_review(type, clean)
+    except EntryError as e:
+        raise EntryError("schema", f"redaction changed the review, so it no longer follows the rules ({e}); "
+                                   f"a redaction pattern matches a value the review needs") from None
     check_typed_by(actor, type, clean)
     return Prepared(fields["summary"], fields["why"], fields["evidence"], clean, counts)
 
