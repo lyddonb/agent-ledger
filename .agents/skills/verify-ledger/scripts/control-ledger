@@ -213,6 +213,9 @@ def _cli(ns: argparse.Namespace) -> int:
         args = args[1:]
     if not args:
         raise HarnessError("nothing to run: `control-ledger cli -- <ledger args>`, such as `cli -- verify`")
+    if "--typed-by-me" in args:
+        raise HarnessError("--typed-by-me says a human typed the command, and an agent never does: record a human's "
+                           "approval with `--channel` and `--relayed-by` (see `ledger charter approve --help`)")
     ran = _ledger(ws, args)
     folder = ws.evidence / "cli"
     folder.mkdir(parents=True, exist_ok=True)
@@ -560,12 +563,13 @@ def feature_seal(j: Journey) -> None:
 
 def _fill_charter(text: str) -> str:
     return (text.replace("TODO: the observable result that means the run is done", "reviews are checked")
-            .replace("[TODO]", "[src/**]")
             .replace("{usd: TODO, tokens: TODO, wall_clock: TODO, max_parallel_agents: TODO}",
                      "{usd: 40, tokens: 6000000, wall_clock: 6h, max_parallel_agents: 4}")
             .replace("{usd: TODO, tokens: TODO, wall_clock: TODO, calls: {rollouts: 0, reviews: TODO}}",
                      "{usd: 25, tokens: 3500000, wall_clock: 3h, calls: {rollouts: 0, reviews: 3}}")
-            .replace("model: TODO", "model: sonnet").replace("model: [TODO]", "model: [opus]")
+            .replace("model: [TODO]", "model: [opus]").replace("model: TODO", "model: sonnet")
+            .replace("[TODO]", "[src/**]")
+            .replace("decision_review: false", "decision_review: true")
             .replace("spec_level: TODO", "spec_level: property-tests")
             .replace('{TODO: "TODO: how each risky change is undone"}', '{migration: "expand then contract"}')
             .replace("TODO: units in order, each verifiable on its own.", "Units.")
@@ -573,10 +577,12 @@ def _fill_charter(text: str) -> str:
             .replace("TODO", "Text."))
 
 
-def _review(kind: str, family: str, lenses: list[str] | None = None) -> dict[str, Any]:
+def _review(kind: str, family: str, lenses: list[str] | None = None, phase: str | None = None) -> dict[str, Any]:
     review = {"kind": kind, "model": f"{family}-model", "family": family, "tool": f"{family}-tool"}
     if lenses is not None:
         review["lenses"] = lenses
+    if phase is not None:
+        review["phase"] = phase
     return {"review": review}
 
 
@@ -617,16 +623,22 @@ def feature_reviews(j: Journey) -> None:
         j.check(s, "three table rows", len(rows) == 3, str(len(rows)))
         j.check(s, "at least one rule line, every one ok", bool(rules) and all(l.startswith("- ok:") for l in rules),
                 "\n".join(rules))
+        j.check(s, "the decision review is counted", "- ok: decision review recorded (1)" in lines, "\n".join(rules))
     j.step("reviews meets the plan", ["reviews", run], exit=0, checks=met)
 
     short = _approved_tier_2_run(j, "reviews-short")
-    j.append(short, "review", "Correctness review", data=_review("lens", "anthropic", ["correctness"]),
-             name="append lens review, family anthropic (short run)")
+    j.append(short, "review", "Correctness review", data=_review("lens", "anthropic", ["correctness"], "unit-1"),
+             name="append lens review with a phase, family anthropic (short run)")
     j.append(short, "review", "Maintainer review", data=_review("lens", "anthropic", ["maintainer"]),
              name="append second lens review, same family (short run)")
-    j.step("reviews names the missing family", ["reviews", short], exit=1, checks=lambda s: (
-        j.check(s, "says tier 2 needs 2", "tier 2 needs 2" in s.ran.stdout, s.ran.stdout.strip()),
-        j.check(s, "names the family it has", "`anthropic`" in s.ran.stdout)))
+    j.step("reviews names the missing family and the missing decision review", ["reviews", short], exit=1,
+           checks=lambda s: (
+        j.check(s, "names the family it has and says tier 2 needs 2",
+                "- missing: 1 model family among lens reviews: `anthropic`; tier 2 needs 2" in s.ran.stdout.splitlines(),
+                s.ran.stdout.strip()),
+        j.check(s, "names the phase with no decision review",
+                "- missing: no decision review for phase: `unit-1`" in s.ran.stdout.splitlines(),
+                s.ran.stdout.strip())))
 
 
 FEATURES: dict[str, tuple[Callable[[Journey], None], str]] = {
