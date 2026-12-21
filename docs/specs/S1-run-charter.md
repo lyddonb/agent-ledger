@@ -71,6 +71,7 @@ The front matter holds exactly these keys; the body sections follow in order.
 | `staffing` |  |
 | `review` | `lenses`, `decision_review` |
 | `spec_level` |  |
+| `spec_why` |  |
 | `rollback` |  |
 | `soc2` | `approved_before_build`, `tested`, `independent_review`, `recorded` |
 

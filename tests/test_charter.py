@@ -40,6 +40,10 @@ FRONT = {
     "soc2": "{approved_before_build: true, tested: true, independent_review: true, recorded: true}",
 }
 
+PANEL_3 = "correctness, maintainer, security, operability, compliance"
+TIER_3 = {"tier": "3", "spec_why": '"types alone miss the retry ordering, so property tests cover it"',
+          "review": "{lenses: [" + PANEL_3 + "], decision_review: true}"}
+
 
 def charter_text(front=None, sections=SECTIONS, drop=()):
     front = dict(FRONT, **(front or {}))
@@ -218,12 +222,72 @@ class CheckTest(unittest.TestCase):
         keep = ("run_id", "title", "tier", "predicate", "scope", "gates")
         self.assertEqual(self.check(charter_text({"tier": "1"}, sections=[], drop=[k for k in FRONT if k not in keep])), [])
 
-    def test_tier_3_needs_security_and_decision_review(self):
+    def test_tier_3_needs_the_full_panel_a_spec_why_and_decision_review(self):
         problems = self.check(charter_text({"tier": "3"}))
-        self.assertTrue(any("security lens" in p for p in problems))
+        self.assertTrue(any("tier 3 needs these lenses in review.lenses: security, compliance" in p for p in problems), problems)
         self.assertTrue(any("decision_review: true" in p for p in problems))
-        ok = self.check(charter_text({"tier": "3", "review": "{lenses: [correctness, security], decision_review: true}"}))
-        self.assertEqual(ok, [])
+        self.assertTrue(any("'spec_why'" in p for p in problems))
+        self.assertEqual(self.check(charter_text(TIER_3)), [])
+
+    def lens_problems(self, tier_front, lenses):
+        front = dict(tier_front, review="{lenses: [" + lenses + "], decision_review: true}")
+        return self.check(charter_text(front))
+
+    def test_an_unknown_or_repeated_lens_is_named_with_the_review_line_at_every_tier(self):
+        tier_1_keep = ("run_id", "title", "tier", "predicate", "scope", "gates", "review")
+        tier_1 = dict(tier="1")
+        for name, front, lenses in (("tier 2", {}, "correctness, maintainer, secuirty"),
+                                    ("tier 3", TIER_3, PANEL_3 + ", secuirty"),
+                                    ("tier 1", tier_1, "secuirty")):
+            with self.subTest(name, case="unknown"):
+                path = self.dir / "charter.md"
+                text = charter_text(dict(front, review="{lenses: [" + lenses + "], decision_review: true}"),
+                                    sections=SECTIONS if name != "tier 1" else [],
+                                    drop=[k for k in FRONT if k not in tier_1_keep] if name == "tier 1" else ())
+                path.write_text(text)
+                charter = read_charter(path)
+                found = [p for p in check_charter(charter, RUN) if "secuirty" in p.message]
+                self.assertEqual(len(found), 1, found)
+                self.assertEqual(found[0].line, charter.line("review"))
+                self.assertIn("compliance", found[0].message, "the allowed names are listed")
+        for name, front, lenses in (("tier 2", {}, "correctness, maintainer, correctness"),
+                                    ("tier 3", TIER_3, PANEL_3 + ", security")):
+            with self.subTest(name, case="repeat"):
+                problems = self.lens_problems(front, lenses)
+                self.assertTrue(any("more than once" in p for p in problems), problems)
+
+    def test_each_missing_panel_lens_is_named(self):
+        for lens in ("correctness", "maintainer"):
+            with self.subTest("tier 2", lens=lens):
+                rest = ", ".join(x for x in ("correctness", "maintainer") if x != lens)
+                problems = self.lens_problems({}, rest)
+                self.assertTrue(any(f"tier 2 needs these lenses in review.lenses: {lens}" == p for p in problems), problems)
+        for lens in PANEL_3.split(", "):
+            with self.subTest("tier 3", lens=lens):
+                rest = ", ".join(x for x in PANEL_3.split(", ") if x != lens)
+                problems = self.lens_problems(TIER_3, rest)
+                self.assertTrue(any(f"tier 3 needs these lenses in review.lenses: {lens}" == p for p in problems), problems)
+        problems = self.lens_problems(TIER_3, "correctness, maintainer, security")
+        self.assertIn("tier 3 needs these lenses in review.lenses: operability, compliance", problems)
+
+    def test_tier_2_takes_exactly_the_panel_or_more(self):
+        self.assertEqual(self.lens_problems({}, "correctness, maintainer"), [])
+        self.assertEqual(self.lens_problems({}, "maintainer, cost, customer, correctness"), [])
+
+    def test_spec_why_is_required_at_tier_3_and_checked_wherever_it_appears(self):
+        without = {k: v for k, v in TIER_3.items() if k != "spec_why"}
+        self.assertTrue(any("tier 3 needs 'spec_why'" == p for p in self.check(charter_text(without))))
+        self.assertEqual(self.check(charter_text()), [], "tier 2 passes without it")
+        for bad in ('""', '"   "', "5", "[a]", "true"):
+            for tier_front in ({}, TIER_3):
+                with self.subTest(value=bad, tier=tier_front.get("tier", "2")):
+                    problems = self.check(charter_text(dict(tier_front, spec_why=bad)))
+                    self.assertTrue(any("spec_why must be a non-empty string" in p for p in problems), problems)
+        tier_1_keep = ("run_id", "title", "tier", "predicate", "scope", "gates", "spec_why")
+        text = charter_text({"tier": "1", "spec_why": '""'}, sections=[], drop=[k for k in FRONT if k not in tier_1_keep])
+        self.assertTrue(any("spec_why must be" in p for p in self.check(text)))
+        placeholder = self.check(charter_text(dict(TIER_3, spec_why='"TODO: why"')))
+        self.assertTrue(any("spec_why still has a placeholder" in p for p in placeholder), placeholder)
 
     def test_bad_values_are_named(self):
         cases = {
@@ -295,8 +359,8 @@ class CheckTest(unittest.TestCase):
                          "an indented ``` is not a fence, so the headings count")
 
     def test_tier_3_with_malformed_lenses_is_a_problem_not_a_crash(self):
-        problems = self.check(charter_text({"tier": "3", "review": "{lenses: 5, decision_review: true}"}))
-        self.assertTrue(any("security lens" in p for p in problems), problems)
+        problems = self.check(charter_text(dict(TIER_3, review="{lenses: 5, decision_review: true}")))
+        self.assertTrue(any("tier 3 needs these lenses" in p for p in problems), problems)
 
     def test_placeholders_in_the_body_are_named(self):
         text = charter_text().replace("## Plan\n\nText.", "## Plan\n\nTBD after the spike.")
@@ -470,6 +534,49 @@ class CharterCliTest(unittest.TestCase):
         code, out, _ = self.cli("charter", "check", RUN, "--require-approved")
         self.assertEqual(code, 1)
         self.assertIn("edited since the approval at seq 2", out)
+
+    def test_a_new_tier_3_charter_passes_once_only_its_placeholders_are_filled(self):
+        code, out, err = self.cli("charter", "new", "export-retries", "--date", "2026-11-10", "--title", "Retries",
+                                  "--tier", "3")
+        self.assertEqual(code, 0, err)
+        path = self.root / ".audit/runs" / RUN / "charter.md"
+        text = path.read_text()
+        self.assertIn("lenses: [" + PANEL_3 + "], decision_review: true", text)
+        self.assertIn('spec_why: "TODO: why this rung fits the risk and what can be formalized"', text)
+        code, out, _ = self.cli("charter", "check", RUN)
+        self.assertEqual(code, 1)
+        problems = [line for line in out.splitlines() if line.startswith(".audit/")]
+        self.assertFalse([p for p in problems if "lens" in p or "review" in p], "the panel is already complete")
+        self.assertEqual([p for p in problems if "spec_why" in p], [p for p in problems if "spec_why still has a placeholder" in p])
+        filled = (text.replace("TODO: the observable result that means the run is done", "it is done")
+                  .replace("[TODO]", "[src/**]")
+                  .replace("{usd: TODO, tokens: TODO, wall_clock: TODO, max_parallel_agents: TODO}",
+                           "{usd: 40, tokens: 6000000, wall_clock: 6h, max_parallel_agents: 4}")
+                  .replace("{usd: TODO, tokens: TODO, wall_clock: TODO, calls: {rollouts: 0, reviews: TODO}}",
+                           "{usd: 25, tokens: 3500000, wall_clock: 3h, calls: {rollouts: 0, reviews: 4}}")
+                  .replace("model: TODO", "model: sonnet").replace("model: [TODO]", "model: [opus]")
+                  .replace("spec_level: TODO", "spec_level: property-tests")
+                  .replace("TODO: why this rung fits the risk and what can be formalized", "retries need ordering proofs")
+                  .replace('{TODO: "TODO: how each risky change is undone"}', '{migration: "expand then contract"}')
+                  .replace("TODO: units in order, each verifiable on its own.", "Units.")
+                  .replace("TODO: a short pre-mortem.", "Pre-mortem.")
+                  .replace("TODO", "Text."))
+        path.write_text(filled)
+        code, out, _ = self.cli("charter", "check", RUN)
+        self.assertEqual(code, 0, out)
+        self.assertIn('spec_why: "retries need ordering proofs"', out)
+
+    def test_new_tier_1_and_2_charters_write_no_spec_why(self):
+        for tier in ("1", "2"):
+            with self.subTest(tier=tier):
+                root = Path(tempfile.mkdtemp())
+                self.addCleanup(shutil.rmtree, root)
+                code, _, err = run_cli("charter", "new", "export-retries", "--date", "2026-11-10", "--title", "R",
+                                       "--tier", tier, "--root", root)
+                self.assertEqual(code, 0, err)
+                text = (root / ".audit/runs" / RUN / "charter.md").read_text()
+                self.assertNotIn("spec_why", text)
+                self.assertIn("lenses: [correctness, maintainer], decision_review: false", text)
 
     def test_approve_must_say_who_typed_it(self):
         self.assertEqual(self.cli("init", "export-retries", "--date", "2026-11-10", "--actor", self.agent)[0], 0)
