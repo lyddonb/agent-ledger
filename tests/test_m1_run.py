@@ -3,16 +3,17 @@
 import json
 import unittest
 
-from helpers import T0  # noqa: F401  (puts src on the path)
-from test_charter import PANEL_3, fill_placeholders
+from helpers import T0, fill_placeholders  # noqa: F401  (puts src on the path)
+from test_charter import PANEL_3
 from test_cli import run_cli
 from test_review import AGENT, decision, lens
-from test_reviews_cli import ANTHROPIC, OPENAI, write_charter
+from test_reviews_cli import ANTHROPIC, OPENAI
 from test_seal import GitRepo
 
 SLUG, DATE = "m1-gate", "2026-12-20"
 RUN = f"{DATE}-{SLUG}"
 ACTOR = json.dumps(AGENT.to_wire())
+HUMAN = json.dumps({"kind": "human", "id": "m1-gate-test-human", "on_behalf_of": "m1-gate-test-human@github"})
 PHASES = ("unit-1", "unit-2")
 
 
@@ -30,6 +31,21 @@ def full_run():
     return reviews
 
 
+def one_family_run():
+    """Only the anthropic family reviews, and its lens reviews cover the whole tier 3 panel, so the one
+    thing the plan lacks is a second family."""
+    reviews = []
+    for phase in PHASES:
+        reviews += [lens(lenses=PANEL_3.split(", "), phase=phase, findings=2, open=0, **ANTHROPIC),
+                    decision(phase=phase, **ANTHROPIC)]
+    return reviews
+
+
+def the_only_operability_review(reviews):
+    (found,) = [r for r in reviews if "operability" in r.get("lenses", [])]
+    return found
+
+
 def without(reviews, drop):
     return [r for r in reviews if not drop(r)]
 
@@ -39,7 +55,8 @@ class Tier3RunTest(unittest.TestCase):
         return run_cli(*args, "--root", repo.root)
 
     def build_run(self, reviews):
-        """A fresh git repo holding the whole tier 3 run with exactly these review payloads; returns the repo."""
+        """A fresh git repo holding the whole tier 3 run with exactly these review payloads; returns the repo.
+        A payload of None is a `review` entry with no `data.review`."""
         repo = GitRepo(self)
         code, out, err = self.cli(repo, "charter", "new", SLUG, "--date", DATE, "--title", "M1 gate run", "--tier", "3")
         self.assertEqual(code, 0, f"charter new: {err}")
@@ -52,13 +69,16 @@ class Tier3RunTest(unittest.TestCase):
         self.assertEqual(code, 0, f"charter check on the filled tier 3 charter: {out}{err}")
         code, out, err = self.cli(repo, "init", SLUG, "--date", DATE, "--actor", ACTOR)
         self.assertEqual(code, 0, f"init: {err}")
-        write_charter(repo.sink, RUN, text)
+        code, out, err = self.cli(repo, "charter", "check", RUN)
+        sha = out.split("sha256 ", 1)[1].split()[0][:12]
+        code, out, err = self.cli(repo, "charter", "approve", RUN, "--actor", HUMAN, "--sha256", sha, "--typed-by-me")
+        self.assertEqual(code, 0, f"charter approve: {err}")
         code, out, err = self.cli(repo, "charter", "check", RUN, "--require-approved")
         self.assertEqual(code, 0, f"charter check --require-approved after the human approval: {out}{err}")
         for review in reviews:
+            data = {"note": "a review entry with nothing marked"} if review is None else {"review": review}
             code, out, err = self.cli(repo, "append", "--run", RUN, "--actor", ACTOR, "--type", "review",
-                                      "--summary", f"{review['kind']} review ran", "--why", "tier 3 run",
-                                      "--data", json.dumps({"review": review}))
+                                      "--summary", "review ran", "--why", "tier 3 run", "--data", json.dumps(data))
             self.assertEqual(code, 0, f"append {review}: {err}")
         return repo
 
@@ -69,27 +89,30 @@ class Tier3RunTest(unittest.TestCase):
         return code, rules, rows, err
 
     def test_a_complete_tier_3_run_meets_its_charter(self):
-        repo = self.build_run(full_run())
+        reviews = full_run()
+        reviews.insert(2, None)
+        repo = self.build_run(reviews)
         code, rules, rows, err = self.reviews(repo)
-        self.assertEqual((code, err), (0, ""), f"ledger reviews on the complete run: {rules}")
+        self.assertEqual((code, err), (0, "note: not counted, no data.review: seq 5\n"),
+                         f"ledger reviews on the complete run: {rules}")
         self.assertTrue(rules and all(l.startswith("- ok:") for l in rules), f"every rule line is ok: {rules}")
         self.assertEqual(len(rows), 6, f"two lens reviews and a decision review in each of two phases: {rows}")
 
-    def test_no_second_operability_review_leaves_the_lens_missing(self):
+    def test_without_the_only_operability_review_the_lens_is_missing(self):
         reviews = full_run()
-        unit_1_operability = reviews[1]
-        self.assertIn("operability", unit_1_operability["lenses"])
-        repo = self.build_run([r for r in reviews if r is not unit_1_operability])
+        only = the_only_operability_review(reviews)
+        repo = self.build_run([r for r in reviews if r is not only])
         code, rules, _, _ = self.reviews(repo)
         self.assertEqual(code, 1, "ledger reviews with the only operability review gone")
         self.assertEqual([l for l in rules if l.startswith("- missing:")],
                          ["- missing: lenses never reviewed: `operability`"])
 
     def test_one_family_is_not_enough_at_tier_3(self):
-        repo = self.build_run(without(full_run(), lambda r: r["family"] == OPENAI["family"] and r["kind"] == "lens"))
+        repo = self.build_run(one_family_run())
         code, rules, _, _ = self.reviews(repo)
-        self.assertEqual(code, 1, "ledger reviews with every second-family lens review gone")
-        self.assertIn("- missing: 1 model family among lens reviews: `anthropic`; tier 3 needs 2", rules)
+        self.assertEqual(code, 1, "ledger reviews with only one family reviewing")
+        self.assertEqual([l for l in rules if l.startswith("- missing:")],
+                         ["- missing: 1 model family among lens reviews: `anthropic`; tier 3 needs 2"])
 
     def test_a_phase_without_its_decision_review_is_named(self):
         reviews = full_run()
@@ -104,14 +127,16 @@ class Tier3RunTest(unittest.TestCase):
         repo.commit()
         code, out, err = self.cli(repo, "seal", RUN, "--actor", ACTOR)
         self.assertEqual(code, 0, f"seal: {err}")
-        self.assertNotIn("review plan", err, "no warning when the review plan is met")
+        self.assertEqual(err, "", "a met review plan adds no warning")
+        self.assertIn("sealed", out)
         repo.commit()
         code, out, err = self.cli(repo, "verify")
         self.assertEqual(code, 0, f"verify after the seal: {out}{err}")
 
     def test_seal_warns_about_a_missing_lens_and_still_seals(self):
         reviews = full_run()
-        repo = self.build_run([r for r in reviews if r is not reviews[1]])
+        only = the_only_operability_review(reviews)
+        repo = self.build_run([r for r in reviews if r is not only])
         repo.commit()
         code, out, err = self.cli(repo, "seal", RUN, "--actor", ACTOR)
         self.assertEqual(code, 0, f"seal with a missing lens: {err}")

@@ -96,3 +96,20 @@ def cpu_growth(work, small, large, rounds: int = 3) -> float:
         work(large)
         best_large = min(best_large, time.process_time() - start)
     return best_large / best_small
+
+
+def fill_placeholders(text):
+    """Fill every TODO a `ledger charter new` template leaves, with values that pass `charter check`."""
+    return (text.replace("TODO: the observable result that means the run is done", "it is done")
+            .replace("{usd: TODO, tokens: TODO, wall_clock: TODO, max_parallel_agents: TODO}",
+                     "{usd: 40, tokens: 6000000, wall_clock: 6h, max_parallel_agents: 4}")
+            .replace("{usd: TODO, tokens: TODO, wall_clock: TODO, calls: {rollouts: 0, reviews: TODO}}",
+                     "{usd: 25, tokens: 3500000, wall_clock: 3h, calls: {rollouts: 0, reviews: 4}}")
+            .replace("model: [TODO]", "model: [opus]").replace("model: TODO", "model: sonnet")
+            .replace("[TODO]", "[src/**]")
+            .replace("spec_level: TODO", "spec_level: property-tests")
+            .replace("TODO: why this rung fits the risk and what can be formalized", "retries need ordering proofs")
+            .replace('{TODO: "TODO: how each risky change is undone"}', '{migration: "expand then contract"}')
+            .replace("TODO: units in order, each verifiable on its own.", "Units.")
+            .replace("TODO: a short pre-mortem.", "Pre-mortem.")
+            .replace("TODO", "Text."))
