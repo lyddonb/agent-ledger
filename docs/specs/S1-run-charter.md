@@ -124,5 +124,5 @@ A run moves through fixed states, and every move is a ledger entry (S3):
 - [x] `ledger charter check` rejects a charter missing any required field for its tier. Proof: `test_charter.CheckTest.test_each_required_field_is_named_when_missing`, `test_charter.CheckTest.test_tier_1_needs_only_the_basics`.
 - [x] Approving writes a ledger entry with the approver and the charter hash; editing afterward forces re-approval. Proof: `test_charter.ApprovalTest.test_approve_records_the_hash_and_editing_returns_it_to_draft`.
 - [ ] A test run reaches a gate, stops only that thread, and resumes after an approval entry. No test yet: gate stops are agent behavior, and only the `gate` and `gate-answer` entry types are built.
-- [ ] Close reports planned versus recorded calls and spend. No test yet: `ledger spend` sums spend, and the comparison of planned and recorded calls is not built.
+- [ ] Close reports planned versus recorded calls and spend. No test yet: the reviews half is `ledger reviews` (S3) and the spend half is `ledger spend`, but one command comparing all planned calls with recorded ones is not built.
 - [ ] One real tier 2 run completes end to end with an approved charter. No test yet: ROADMAP.md records the gate run that did this; it is a run, not a test.

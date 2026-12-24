@@ -1,0 +1,52 @@
+{
+  "version": 1,
+  "goal": "M1 unit 2: one command that says whether a run did the reviews its charter promised.",
+  "changed": [
+    "`ledger reviews RUN_ID` prints a run's marked reviews as a Markdown table, then one line per rule of the charter's review plan: every planned lens reviewed, two model families at tier 2 and 3, a decision review for each phase, and a charter that is approved as it stands. It exits 1 when a rule is missing (S3 \"Review entries\").",
+    "`ledger seal` prints one warning per missing rule and still seals.",
+    "Review entries with no `data.review`, ones that break the rules, and ones written after the seal are named on stderr and not counted. Imported reviews count and are marked."
+  ],
+  "claims": [
+    {
+      "claim": "`ledger reviews` exits 0 for a run that meets its charter's review plan and exits 1, naming the rule, when a lens, the second family, a decision review or the charter's approval is missing.",
+      "verdict": "VERIFIED",
+      "check": "the branch's CLI on this run's own ledger and on three scratch runs (an unreadable plan value, a charter weakened after approval, a one-family run), plus tests/test_reviews_cli.py through the real CLI",
+      "commit": "4a05f7e",
+      "record": ".changes/2026-12-20-m1-ledger-reviews/proof.txt",
+      "remaining": "A review entry is still the writer's claim: nothing checks that the review happened or that the model belongs to the family named."
+    },
+    {
+      "claim": "Text from a ledger entry or a charter cannot add a row, a column or a list item to the output, and displays as written.",
+      "verdict": "VERIFIED",
+      "check": "the seeded hostile-text property tests in tests/test_reviews_cli.py for the table and for the list lines; a reviewer also rendered the earlier output with GitHub's Markdown renderer and the two faults it found are fixed and tested",
+      "commit": "4a05f7e",
+      "record": ".changes/2026-12-20-m1-ledger-reviews/proof.txt",
+      "remaining": "The fixed output was not rendered through GitHub again. Empty text prints as `\"\"`, the same as text that is two quote marks."
+    },
+    {
+      "claim": "No past run breaks: every past run with a charter reports missing reviews and none errors, and `ledger receipts` output is unchanged.",
+      "verdict": "VERIFIED",
+      "check": "`ledger reviews` replayed over every run with a charter in the author's working project, and `ledger receipts` from this branch compared byte for byte with 1.3.0 on every run there",
+      "commit": "4a05f7e",
+      "record": ".changes/2026-12-20-m1-ledger-reviews/proof.txt",
+      "remaining": "Ledgers outside that project were not replayed."
+    }
+  ],
+  "next": [
+    {
+      "item": "M1 unit 3: `ledger charter check` holds `review.lenses` to the seven lens names and the panel its tier requires, and tier 3 to a `spec_why`.",
+      "source": "the charter of run 2026-12-21-m1-quality-security, Plan unit 3",
+      "why_now": "Until it lands a charter can plan a lens no review may record, so `ledger reviews` can never report that plan met.",
+      "impact": "The person approving a charter sees a plan the run can actually meet."
+    },
+    {
+      "item": "A run id whose last part is a digit and the letter e (for example 2026-12-20-e) fails charter parsing.",
+      "source": "inferred: hit while driving the CLI by hand for this change",
+      "why_now": "Not urgent. It refuses a valid run id with a confusing message.",
+      "impact": "An agent that picks such a slug cannot check its charter until it renames the run."
+    }
+  ],
+  "release": {
+    "note": "New command `ledger reviews RUN_ID`: prints a run's marked reviews and checks them against the charter's review plan, exiting 1 when a planned review is missing. `ledger seal` warns about the same gaps."
+  }
+}

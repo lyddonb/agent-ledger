@@ -1,0 +1,62 @@
+Proof for m1-ledger-reviews, run on commit 4a05f7e (branch m1/unit2-ledger-reviews, rebased on main).
+The CLI is this branch's, run as `python ci/run_ledger.py`, written `ledger` below.
+
+1. A real run that meets its plan. This run's own ledger (2026-12-21-m1-quality-security, tier 2, lenses
+   correctness, security and maintainer, decision_review true), after unit 1's reviews were recorded:
+
+   $ ledger reviews 2026-12-21-m1-quality-security
+   | Seq | Kind | Lenses | Model | Family | Tool | Phase | Findings | Open |
+   | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+   | 7 | lens | `correctness, security, maintainer` | `claude-opus` | `anthropic` | `claude-code` | `unit-1` | 7 | 1 |
+   | 8 | lens | `correctness, security, maintainer` | `gpt-5.6-sol-high` | `openai` | `cursor-agent` | `unit-1` | 3 | 0 |
+   | 13 | decision |  | `claude-sonnet` | `anthropic` | `claude-code` | `unit-1` | 11 | 1 |
+
+   - ok: every planned lens was reviewed: `correctness`, `security`, `maintainer`
+   - ok: 2 model families among lens reviews: `anthropic`, `openai`
+   - ok: decision review recorded (1)
+   - count: 3 marked reviews recorded, 12 planned in estimate.calls.reviews
+   exit 0
+
+2. A scratch repo, three runs.
+
+   A plan value the reader does not understand (tier written as text):
+   $ ledger reviews 2026-12-20-a
+   - missing: the charter's review plan can't be read: tier
+   - ok: every planned lens was reviewed: `correctness`
+   - count: 2 marked reviews recorded, 4 planned in estimate.calls.reviews
+   exit 1
+
+   A charter approved, then weakened (security dropped from review.lenses) without a new approval.
+   Before the edit, exit 0 with every line ok. After it:
+   $ ledger reviews 2026-12-20-edit
+   - missing: the charter is not approved as it stands (edited since it was approved)
+   - ok: every planned lens was reviewed: `correctness`
+   - ok: 2 model families among lens reviews: `anthropic`, `openai`
+   - count: 2 marked reviews recorded, 4 planned in estimate.calls.reviews
+   exit 1
+
+   A tier 2 run with one lens review from one family, then sealed:
+   $ ledger reviews 2026-12-20-i
+   - missing: lenses never reviewed: `security`
+   - missing: 1 model family among lens reviews: `anthropic`; tier 2 needs 2
+   - count: 1 marked review recorded, 4 planned in estimate.calls.reviews
+   exit 1
+   $ ledger seal 2026-12-20-i --actor ...
+   sealed 2026-12-20-i at seq 4, commit db7c6900db7b; indexed in .audit/INDEX.jsonl. Commit both files.
+   warning: 2026-12-20-i: review plan: lenses never reviewed: `security`
+   warning: 2026-12-20-i: review plan: 1 model family among lens reviews: `anthropic`; tier 2 needs 2
+   exit 0
+
+3. The replay the charter asks for. `ledger reviews` run on every past run that has a charter, in the
+   author's working project: every one exits 1, as predicted, because none carries data.review. None
+   exits 2 or crashes.
+
+4. Receipts are unchanged. The code-span helper that `ledger receipts` uses moved and gained an escape for
+   edge spaces. `ledger receipts` from this branch and from the installed 1.3.0 print the same bytes for
+   every run in the author's working project.
+
+5. Tests.
+   $ PYTHONPATH=tests python -m unittest test_reviews_cli test_review test_receipt test_seal \
+       test_spec_acceptance test_spec_tables
+   Ran 161 tests
+   OK
