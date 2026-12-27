@@ -1,0 +1,43 @@
+{
+  "version": 1,
+  "goal": "M1 unit 1: give review entries one shape the ledger can check, so a later command can compare a run's reviews with the reviews its charter planned.",
+  "changed": [
+    "A `review` entry whose `data` has a `review` key is a marked review: kind (lens or decision), lenses, model, family, tool, and optional phase, findings, open and independent (S3 \"Review entries\").",
+    "`ledger append` refuses a marked review that breaks the rules, and one that redaction would change. A `review` entry without the key is written as before, and `ledger verify` checks none of this."
+  ],
+  "claims": [
+    {
+      "claim": "`ledger append` refuses a malformed marked review with exit 2 and a message naming the key, refuses one a redaction pattern changes, and writes a well-formed one and an unmarked one.",
+      "verdict": "VERIFIED",
+      "check": "the branch's CLI driven in a scratch repo with a misspelled lens, a decision review, an unmarked review, a redacted model and a blank model; plus tests/test_review.py, whose seeded property test breaks one rule in each of 400 generated reviews",
+      "commit": "337e8b3",
+      "record": ".changes/2026-12-20-m1-review-entries/proof.txt",
+      "remaining": "family is the writer's claim: nothing checks that the model named belongs to it."
+    },
+    {
+      "claim": "No ledger written before this change is refused or stops verifying.",
+      "verdict": "VERIFIED",
+      "check": "check_review replayed over every existing review entry in the author's working project (none refused), and this branch's `ledger verify` on this repo's sealed runs and on a second repo's ledgers written by 1.3.0",
+      "commit": "337e8b3",
+      "record": ".changes/2026-12-20-m1-review-entries/proof.txt",
+      "remaining": "Ledgers outside that project were not replayed. The rule fires only on a `review` entry that carries data.review, which no released version or playbook writes."
+    }
+  ],
+  "next": [
+    {
+      "item": "M1 unit 2: `ledger reviews RUN_ID` prints a run's marked reviews and compares them with its charter.",
+      "source": "the charter of run 2026-12-21-m1-quality-security, Plan unit 2",
+      "why_now": "The shape has no reader until it lands, and a reviewer asked that an unmarked review-shaped entry be reported there.",
+      "impact": "Beau and any reviewer can see from one command whether a run did the reviews its charter promised."
+    },
+    {
+      "item": "agent-kit: teach the Large work item playbook, show-me-your-work and interrogate to write marked reviews.",
+      "source": "the same charter, Risks",
+      "why_now": "Agents still write free-form review data, so no run but this one uses the shape.",
+      "impact": "Without it `ledger reviews` reports every future run as missing its reviews."
+    }
+  ],
+  "release": {
+    "note": "A review entry can now carry a checked `data.review` (lenses, model, family, tool); `ledger append` refuses a malformed one. Existing review entries are unaffected."
+  }
+}

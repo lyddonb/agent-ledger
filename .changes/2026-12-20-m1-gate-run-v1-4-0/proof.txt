@@ -1,0 +1,51 @@
+Proof for m1-gate-run-v1-4-0, run on commit 873a684 (branch m1/unit4-gate-run, stacked on m1/unit3-charter-panel).
+
+1. The tier 3 test run, through the real CLI in a temporary git repository.
+
+   $ PYTHONPATH=tests python -m unittest test_m1_run -v
+   test_a_complete_tier_3_run_meets_its_charter ... ok
+   test_a_phase_without_its_decision_review_is_named ... ok
+   test_one_family_is_not_enough_at_tier_3 ... ok
+   test_seal_is_quiet_on_the_complete_run_and_verify_passes ... ok
+   test_seal_warns_about_a_missing_lens_and_still_seals ... ok
+   test_without_the_only_operability_review_the_lens_is_missing ... ok
+
+   Each test builds the run from `ledger charter new --tier 3` on: fill the placeholders, `charter check`,
+   `init`, `charter approve` as a fixed fake test human, two phases each with two lens reviews from two
+   model families and a decision review, one review entry with no data.review, then `ledger reviews`.
+
+2. The tests fail when the behavior they guard is broken. Each line is one deliberate one-line break of
+   src/, made and reverted, and what failed:
+   - `charter approve --typed-by-me` ignored: all six tests fail at the approve step.
+   - the family rule accepts one family: test_one_family_is_not_enough_at_tier_3 fails.
+   - the note for an entry with no data.review not printed: the complete-run test fails.
+   A reviewer separately broke `ledger reviews` five more ways against this file alone (always exit 0,
+   ignore families, count decision reviews as families, family rule only at tier 2, ignore phases) and
+   each was caught. Two breaks this file does not catch, counting unmarked or rule-breaking entries toward
+   the plan, are caught by tests/test_reviews_cli.py.
+
+3. The verify-ledger skill, cold start, against this commit.
+
+   $ control-ledger drive all --ws <ws>
+   PASS run-chain        11 steps
+   PASS redaction        8 steps
+   PASS session-archive  6 steps
+   PASS receipts         7 steps
+   PASS seal             10 steps
+   PASS reviews          17 steps
+   PASSED: 6/6 features
+   exit 0
+
+   Breaking the decision-review rule two ways (no phase reported missing; the rule skipped) failed the
+   reviews feature each time; both reverted.
+
+   $ control-ledger cli --ws <ws> -- charter approve x --typed-by-me
+   control-ledger cli: --typed-by-me says a human typed the command, and an agent never does: record a human's approval with `--channel` and `--relayed-by` (see `ledger charter approve --help`)
+   exit 2
+
+4. Release 1.4.0, not tagged.
+
+   $ ledger --version
+   ledger 1.4.0
+
+   pyproject.toml, src/agent_ledger/__init__.py and uv.lock agree. The tag is Beau's.

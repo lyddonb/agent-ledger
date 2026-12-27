@@ -99,7 +99,7 @@ A receipt records that one criterion's probe ran: which criterion, which probe, 
 - **Several receipts for one criterion.** The last one is shown, with a count of the earlier ones.
 - **A receipt that breaks the rules** (written by a version before them) isn't shown. The command names its seq, and its criterion when that is readable, on stderr: a line printed straight after a Markdown table would render as one more row. When such a receipt is later than the row shown for its criterion, the row says so, because the newest record for that criterion could not be read.
 - **An imported receipt** (`data.imported`) is marked `imported` in the entry cell. It was transcribed from an older record, not written when a probe ran.
-- **Text from a receipt is data.** Each piece sits in a code span. A pipe is escaped, and line breaks and invisible or bidi-affecting characters are written as `\uXXXX`, as `ledger show` writes them. Receipt text cannot add a row, a column or markup, or display as something other than what it says.
+- **Text from a receipt is data.** Each piece sits in a code span. A pipe is escaped, a space at either end of the text is written `\u0020`, empty text is written as two double quotes, and line breaks and invisible or bidi-affecting characters are written as `\uXXXX`, as `ledger show` writes them. Receipt text cannot add a row, a column or markup, or display as something other than what it says.
 
 ### Flag entries
 
@@ -144,6 +144,55 @@ ledger append --run "$run" --actor "$ACTOR" --type lesson \
 ```
 
 Then commit `.audit/runs/<run>/ledger.jsonl` with the work, as any ledger change. `ledger show <run>` lists the week's flags.
+
+### Review entries
+
+A review records that one reviewer read one change and what came back. A marked review is a `review` entry whose `data` has a `review` key. The key marks it, and its value must be an object: `"review": null` is refused, not read as unmarked. A `review` entry with no `review` key is unchanged by this section, and any other entry type may carry a `review` key untouched. One entry is one reviewer's one pass: a reviewer covering three lenses writes one entry with three lenses.
+
+| Key | Required | Meaning |
+|---|---|---|
+| `review.kind` | yes | `lens` or `decision` |
+| `review.lenses` | with `lens`; refused with `decision` | A non-empty list with no duplicates. Each is one of the lens names listed in S1 under Rigor tiers |
+| `review.model` | yes | The reviewer's model, as text |
+| `review.family` | yes | The model's family as a slug matching `[a-z0-9]+(-[a-z0-9]+)*`: `anthropic`, `openai`, `xai`. A slug lets a reader count families exactly |
+| `review.tool` | yes | The tool the reviewer ran in, as text |
+| `review.phase` | no | The unit or phase reviewed, as text. Readers compare it exactly, so write one phase the same way every time |
+| `review.findings` | no | How many findings the review raised, an integer of 0 or more |
+| `review.open` | no | How many are still open, an integer of 0 or more. With `findings` present it is at most `findings` |
+| `review.independent` | no | `true` or `false`: the reviewer's claim that it reviewed independently of the author |
+
+Text here is non-empty, has no space at either end, and has no invisible, control or bidi character, so a model name can't be blank or display as another. `findings` and `open` are not booleans: `true` is refused. Other keys are allowed in `review`.
+
+A lens review reads the diff through one or more lenses. A decision review reads the ledger, not the diff, and checks each decision against its evidence. It has no lenses.
+
+`ledger append` refuses a marked review that breaks these rules; `verify` doesn't check them, because like spend entries, receipts and flags they are a convention inside `data`, not part of format v1. There is no format bump. A marked review is written exactly as given or not at all. When a redaction pattern matches anything inside `review`, the entry is refused and the error says redaction changed it: a redacted model or tool would still be text, and the entry would no longer name its reviewer. An entry that `verify` or `show` reads is never held to these rules, so one written by hand or by an older version still verifies.
+
+```bash
+ledger append --run "$run" --actor "$ACTOR" --type review \
+  --summary "security and correctness review of unit 1" \
+  --why "the charter asks for two lenses from a second model family" \
+  --data '{"review": {"kind": "lens", "lenses": ["security", "correctness"], "model": "gpt-5", "family": "openai", "tool": "codex", "phase": "unit 1", "findings": 3, "open": 1, "independent": true}}'
+```
+
+`ledger reviews <run-id>` prints the run's marked reviews as a Markdown table, then compares them with the review plan in the run's `charter.md`. It verifies the run first, as `ledger receipts` does. It reads `review` entries only: another entry type that carries a `review` key is ignored. A review that follows the rules is counted. A marked review that breaks them (written by hand or by an older version), a `review` entry with no `review` key, and any entry after the run's seal entry are not.
+
+- **Table.** One row per counted review, in seq order: seq, kind, lenses, model, family, tool, phase, findings and open. A decision review has no lenses. An imported review (`data.imported`) counts, and its seq cell reads `3, imported`, as in the receipts table. With no counted review it prints `<run-id>: no marked reviews` instead.
+- **Text from a review is data.** Each piece sits in a code span, so review text cannot add a row, a column or markup. In the table a pipe is written `\|`. In a list line a pipe is written as it is, because a backslash there would show. A space at either end of the text is written `\u0020`, because Markdown strips one, and empty text is written as two double quotes.
+- **Notes.** The seqs of marked reviews that break the rules, the seqs of `review` entries not counted because they carry no `data.review`, and the seqs of entries after the seal entry go to stderr, so no line follows the table directly.
+- **Plan.** After the table and a blank line, one list line per rule, each starting `- ok:` or `- missing:`. The rules are printed only when the run folder has a readable `charter.md` whose front matter has a `review` map. With no charter or no `review` map, one line says there is no review plan to compare with.
+
+The rules, each checked against counted reviews only:
+
+- **Readable plan.** A `tier` that is not the integer 1, 2 or 3, a `review.lenses` that is not a list of text, or a `review.decision_review` that is present and not true or false is one missing line each: `the charter's review plan can't be read: <key>`. The rules the reader can still apply follow. An `estimate.calls.reviews` that is not an integer is treated as absent.
+- **Approval.** At tier 2 and 3, the charter must be approved as it stands: the latest `approval` names its exact text. Otherwise one line is missing: `the charter is not approved as it stands (never approved)` or `(edited since it was approved)`. Tier 1 has no such rule. A charter edited to weaken its plan after approval fails here.
+- **Lenses.** Each lens in the charter's `review.lenses` is listed by at least one lens review. The line names each lens that is not, once each, in the charter's order.
+- **Families.** At tier 2 and 3, lens reviews come from at least two distinct `family` values. The line says how many were found and names them. Tier 1 has no such rule.
+- **Decision review.** When `review.decision_review` is true, at least one decision review exists, and every `phase` named by a lens review has a decision review with exactly that `phase`. The line names each phase without one. A run whose lens reviews name no phase needs one decision review.
+- **Count.** A last line, `- count:`, gives how many counted reviews were recorded beside the charter's `estimate.calls.reviews` when it has one. It is information: it never changes the exit code.
+
+Exit 0 when the output is printed and no rule is missing, including when there is no review plan. Exit 1 when a rule is missing or the run fails verify. Exit 2 when the run is unknown or unreadable, or a `charter.md` exists but cannot be read: it fails to parse, is a symlink, a directory or a dangling link, or can't be opened.
+
+**A review entry is a claim.** The ledger shows the entry was not edited afterward. It cannot show the review happened, and it cannot show that `family` is true. A reviewer writes its own model and family, so a reader who needs more than a claim reruns the review.
 
 ### Who typed a human's entry
 
@@ -229,6 +278,7 @@ The base check covers every `ledger.jsonl` under `.audit/runs` and `.audit/INDEX
 | `ledger seal --actor ACTOR [--why WHY] RUN_ID` | close a run's chain and anchor it in INDEX.jsonl |
 | `ledger spend RUN_ID` | sum a run's spend entries against its charter budget |
 | `ledger receipts RUN_ID` | print a run's verification receipts as a Markdown table |
+| `ledger reviews RUN_ID` | print a run's marked reviews and compare them with its charter |
 | `ledger session add --run RUN_ID --actor ACTOR [--session ID] [--redact-pattern REGEX] FILE` | redact, compress and archive a transcript, then record it |
 | `ledger import-tsv --actor ACTOR --record-actor RECORD_ACTOR [--slug SLUG] [--date DATE] [--why WHY] [--redact-pattern REGEX] FILE` | convert a show-me-your-work decisions.tsv into a run |
 | `ledger scan [--base REF] [--redact-pattern REGEX]` | look for secrets anywhere in .audit |
@@ -243,9 +293,10 @@ Behavior beyond the usage above:
 - **`ledger verify`**: Checks every chain, `INDEX.jsonl` and the seals, and with `--base` that lines at the base are unchanged (built in M0 unit 4) With a run folder: Checks one run's chain (built in M0 unit 1). Exit 0 verified, 1 failed, 2 usage or read error
 - **`ledger show`**: Prints a readable table, newest last, after verifying the run; a run that fails verify prints the problems instead and exits 1 (built in M0 unit 2)
 - **`ledger session add`**: Redacts, compresses and stores a transcript, then appends a `session` entry with both hashes. Exit 0 archived (or unchanged since the last add), 1 not archived because redaction couldn't be confirmed (a `session` entry still records where the transcript is), 2 usage or read error (built in M0 unit 3)
-- **`ledger seal`**: Writes the `seal` entry (its `prev` is the final hash; it names the HEAD commit) and appends the run to `INDEX.jsonl`. Re-running it indexes a sealed run that has no line (built in M0 unit 4). It warns when no `spend` entry follows the run's last `verification`, since the final unit's spend is then missing; it still seals
+- **`ledger seal`**: Writes the `seal` entry (its `prev` is the final hash; it names the HEAD commit) and appends the run to `INDEX.jsonl`. Re-running it indexes a sealed run that has no line (built in M0 unit 4). It warns when no `spend` entry follows the run's last `verification`, since the final unit's spend is then missing; it still seals. It also checks the review plan, as `ledger reviews` does, and warns on stderr, one line per missing rule: `warning: <run-id>: review plan: <the rule's text>`. It warns whenever the seal succeeds, so a retry that only adds the index line, or finds the run already sealed and indexed, warns again. When the charter can't be read (it is a symlink, a directory, unreadable or unparseable), it warns `warning: the charter can't be read (<error>), so the review plan was not checked`. It always seals and the exit code is unchanged. There is no warning without a charter or a `review` map
 - **`ledger spend`**: Adds up the run's `spend` entries and prints used, limit and what is left for the charter's `budget.usd` and `budget.tokens`, after verifying the run. Exit 0 under both limits, 1 at or over either (or the run fails verify), 2 unreadable (see Spend entries)
 - **`ledger receipts`**: Prints the run's receipts as a Markdown table, one row per criterion with its latest verdict, after verifying the run (see Receipt entries). Exit 0 printed, 1 the run fails verify, 2 unreadable
+- **`ledger reviews`**: Prints the run's marked reviews as a Markdown table, then compares them with the charter's review plan: each planned lens, two model families at tier 2 and 3, and a decision review, after verifying the run (see Review entries). Exit 0 printed and nothing missing, 1 a rule is missing or the run fails verify, 2 unreadable
 - **`ledger import-tsv`**: Copies an old `decisions.tsv` trail into a new run, one imported `decision` entry per record, written whole or not at all (see Migration). Exit 0 imported, 2 not imported
 
 Every command takes `--root`. `--actor` is the S2 actor as JSON. It is required on every write: the CLI never guesses who is acting, so a subagent can't inherit its parent's identity by accident. The run folder is `.audit/runs/<run-id>` under `--root`, which defaults to the nearest folder holding `.git`.
@@ -361,3 +412,6 @@ The run is then an ordinary open run: commit it, and `ledger seal` it when nothi
 - [x] Two subagents appending at once produce one valid chain. Proof: `test_sink.ConcurrentAppendTest.test_two_processes_appending_at_once_make_one_chain`.
 - [x] A sealed run's `INDEX.jsonl` entry names a commit that exists on `main`; it needs merge commits (see "Seals and INDEX.jsonl"). Proof: `test_seal.SealTest.test_a_merge_commit_keeps_the_seal_commit`, `test_seal.SealTest.test_a_squash_merge_loses_the_seal_commit_and_verify_says_why`.
 - [ ] Swapping the repo sink for a test sink needs only a policy change. No test yet: the sink is chosen in code, and policy-selected sinks are not built.
+- [x] `ledger append` refuses a marked `review` entry that breaks the review rules, before and after redaction, and writes one that follows them. Proof: `test_review.RefusalTest.test_the_family_is_a_slug`, `test_review.RefusalTest.test_a_refusal_reaches_the_command_line_as_exit_2`, `test_review.RedactionTest.test_a_review_that_redaction_changes_is_refused_and_the_error_says_redaction_did_it`, `test_review.PropertyTest.test_well_formed_reviews_parse_and_one_broken_rule_is_refused`.
+- [x] `ledger reviews` compares a run's marked reviews with its charter's review plan, so one command says whether the planned lenses, families and decision reviews were recorded, and text in a review cannot break its table. Proof: `test_reviews_cli.PlanTest.test_a_tier_2_run_that_meets_its_plan_exits_0_with_every_line_ok`, `test_reviews_cli.PlanTest.test_a_planned_lens_never_reviewed_is_named`, `test_reviews_cli.PlanTest.test_one_family_is_missing_at_tier_2_and_3_and_named`, `test_reviews_cli.PlanTest.test_a_phase_with_lens_reviews_needs_a_decision_review_with_exactly_that_phase`, `test_reviews_cli.SealWarningTest.test_a_missing_planned_lens_warns_and_the_run_still_seals`, `test_reviews_cli.HostileTextPropertyTest.test_the_table_has_exactly_the_expected_rows_and_columns`.
+- [x] A tier 3 run's charter, reviews and decision reviews are checked end to end: the filled tier 3 charter passes `ledger charter check`, two phases of lens reviews from two model families and a decision review each meet the plan, an unmarked review entry is named and not counted, a met plan seals with no warning, and dropping the only operability review, the second family or one phase's decision review each fails `ledger reviews` naming it, with a missing lens warned about at seal. Proof: `test_m1_run.Tier3RunTest.test_a_complete_tier_3_run_meets_its_charter`, `test_m1_run.Tier3RunTest.test_without_the_only_operability_review_the_lens_is_missing`, `test_m1_run.Tier3RunTest.test_one_family_is_not_enough_at_tier_3`, `test_m1_run.Tier3RunTest.test_a_phase_without_its_decision_review_is_named`, `test_m1_run.Tier3RunTest.test_seal_is_quiet_on_the_complete_run_and_verify_passes`, `test_m1_run.Tier3RunTest.test_seal_warns_about_a_missing_lens_and_still_seals`.

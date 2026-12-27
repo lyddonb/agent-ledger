@@ -1,0 +1,41 @@
+Proof for m1-charter-panel, run on commit 43a79af (branch m1/unit3-charter-panel, stacked on
+m1/unit2-ledger-reviews). The CLI is this branch's, run as `python ci/run_ledger.py`, written `ledger` below.
+
+1. A new tier 3 charter carries the panel and a spec_why placeholder.
+
+   $ ledger charter new demo-tier3 --title "Demo" --tier 3
+   review: {lenses: [correctness, maintainer, security, operability, compliance], decision_review: true}   # lenses: correctness | security | operability | maintainer | customer | compliance | cost
+   spec_level: TODO             # types | schemas | property-tests | model-check
+   spec_why: "TODO: why this rung fits the risk and what can be formalized"
+
+   `ledger charter check` on it reports only its placeholders: no lens, review or spec_why problem.
+
+2. The same charter with a misspelled lens, a repeated lens and a spec_why that is one zero-width character:
+
+   $ ledger charter check 2026-12-21-demo-tier3
+     review: {"lenses": ["correctness", "maintainer", "security", "operabilty", "compliance", "compliance"], "decision_review": true}
+     spec_why: "\u200b"
+   charter.md:13: review.lenses has "operabilty", which is not a lens; the lenses are correctness, security, operability, maintainer, customer, compliance, cost
+   charter.md:13: review.lenses lists "compliance" more than once
+   charter.md:13: tier 3 needs these lenses in review.lenses: operability
+   charter.md:15: spec_why must be readable text saying why this spec rung fits the risk
+   exit 1
+
+3. This run's own charter (tier 2, lenses correctness, security, maintainer), approved before this change:
+
+   $ ledger charter check 2026-12-21-m1-quality-security
+   approved at seq 2 (sha256 99957cdf7224)
+   ok 2026-12-21-m1-quality-security: tier 2 charter is complete
+
+4. The replay the charter asks for. `ledger charter check` from this branch and from the installed 1.3.0,
+   run on every past charter in the author's working project. Two charters that passed 1.3.0 now fail, and
+   they are the two the run's charter predicted: one tier 2 charter without the maintainer lens, and one
+   tier 3 charter without maintainer, compliance and spec_why. Every other charter passes both. The ceiling
+   was two. Both stay approved: the check reads a charter as it is and changes no approval.
+
+5. Tests and the generated spec tables.
+   $ PYTHONPATH=tests python -m unittest test_charter test_review test_reviews_cli test_spec_acceptance \
+       test_spec_tables test_m0_run
+   OK
+   $ python scripts/gen_spec_tables.py --check
+   exit 0

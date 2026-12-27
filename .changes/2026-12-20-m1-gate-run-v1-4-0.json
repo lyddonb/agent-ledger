@@ -1,0 +1,58 @@
+{
+  "version": 1,
+  "goal": "M1 unit 4: prove on a tier 3 test run that a charter's review plan can be written, recorded and checked end to end, and prepare release 1.4.0. This is agent-ledger's half of M1's gate; the gate also needs the /correct survey pull requests on agent-kit and one app repo, which are not part of this change.",
+  "changed": [
+    "tests/test_m1_run.py drives the real CLI through a tier 3 run, from `charter new --tier 3` to `seal` and `verify`, and through three incomplete copies that `ledger reviews` must fail.",
+    "The verify-ledger skill gains a `reviews` feature, and its `cli` passthrough refuses `--typed-by-me`.",
+    "Version 1.4.0 in pyproject.toml, the package and uv.lock; the README status line; M1's row in ROADMAP.md. No tag."
+  ],
+  "claims": [
+    {
+      "claim": "A tier 3 run whose reviews meet its charter passes `ledger reviews` and seals quietly; removing the only operability review, the second model family, or one phase's decision review each exits 1 naming exactly that rule.",
+      "verdict": "VERIFIED",
+      "check": "tests/test_m1_run.py through the real CLI, and deliberate one-line breaks of src/ that each fail the test meant to catch them",
+      "commit": "873a684",
+      "record": ".changes/2026-12-20-m1-gate-run-v1-4-0/proof.txt",
+      "remaining": "It is a scripted run in a test, not a run an agent did. No real tier 3 run has used the shape yet; this run's own ledger is tier 2."
+    },
+    {
+      "claim": "The verify-ledger skill drives `ledger reviews` from an empty .audit/ and passes all six features.",
+      "verdict": "VERIFIED",
+      "check": "the skill's cold start (launch, doctor, drive all) against this commit, and two deliberate breaks of the decision-review rule that failed the reviews feature",
+      "commit": "873a684",
+      "record": ".changes/2026-12-20-m1-gate-run-v1-4-0/proof.txt",
+      "remaining": "The drive does not cover the seal warning; the unit tests do. The passthrough still accepts --root, so it can write a run outside its workspace, as it could before this change."
+    },
+    {
+      "claim": "The package reports version 1.4.0 everywhere it states one.",
+      "verdict": "VERIFIED",
+      "check": "`ledger --version`, and the three files read",
+      "commit": "873a684",
+      "record": ".changes/2026-12-20-m1-gate-run-v1-4-0/proof.txt",
+      "remaining": "Not tagged and not installed from a built wheel."
+    }
+  ],
+  "next": [
+    {
+      "item": "Tag v1.4.0 once units 2 to 4 are on main.",
+      "source": "the charter of run 2026-12-21-m1-quality-security, Plan unit 4: the tag is Beau's",
+      "why_now": "The version string says 1.4.0, and installs from the tag get none of M1 until it exists.",
+      "impact": "Every repo that installs `ledger` from a tag gets `ledger reviews` and the stricter charter check."
+    },
+    {
+      "item": "agent-kit: teach the charter template, the Large work item playbook, show-me-your-work and interrogate to write marked reviews and the panel for the tier.",
+      "source": "the same charter, Risks; ROADMAP.md M1 row",
+      "why_now": "Until then no agent writes the shape, and `ledger reviews` reports every new run as missing its reviews.",
+      "impact": "A real tier 2 or 3 run can meet its review plan without hand-written entries."
+    },
+    {
+      "item": "verify-ledger's `cli` passthrough should refuse a --root outside its workspace.",
+      "source": "inferred: a reviewer of this change showed it writing a run into another repository",
+      "why_now": "Not urgent; it predates this change.",
+      "impact": "An agent following the skill cannot write into a real repository's ledger by accident."
+    }
+  ],
+  "release": {
+    "note": "1.4.0: review entries have a checked shape, `ledger reviews` checks a run's reviews against its charter, and `ledger charter check` requires the review lenses a charter's tier calls for and a `spec_why` at tier 3."
+  }
+}
